@@ -390,7 +390,7 @@ mono PCM in the body, a minute at most (413 past that). Nothing heard is written
 | Request | Answer |
 |:---|:---|
 | `GET /health` | `ok`, `service` (`speech`), `version`, `available`, `model`, `live_model`, `language`, `wanted` (the model asked for last), `loading` (the one being loaded), `error` and `failed` (the last failure to load, and its model) |
-| `POST /load` with `model` (`""`: `SIDENOTE_WHISPER_MODEL`, else one the panel offers or the environment names), `restore` and `defer` | at once, the health's fields and `asked` (the model's name there): 200 when it is in use already, else 202, and the service's one loader fetches it (the first time) and loads it beside the one in use, which goes on hearing. The client follows the load in `GET /health` until the model is in use, `failed` names it (the reason in `error`, the one in use staying), or another is `wanted`. 400 for a model not offered. `restore`: a client's model back in a service found without one, taken only while none is in use, loading or asked for; `defer`: the server's start, taken only while no other model is loading or asked for |
+| `POST /load` with `model` (`""`: `SIDENOTE_WHISPER_MODEL`, else one the panel offers or the environment names), `restore` and `defer` | at once, the health's fields and `asked` (the model's name there): 200 when it is in use already, else 202, and the service's one loader fetches it (the first time) and loads it beside the one in use, which goes on hearing. The client follows the load in `GET /health` until the model is in use, `failed` names it (the reason in `error`, the one in use staying), or another is `wanted`. 400 for a model not offered. `restore`: a client's model back in a service found without one, taken only while none is in use, loading or asked for; `defer`: the server's start, taken only while no other model is loading or asked for. Either one not taken answers 200 with the health as it is: the model in use, and the one `wanted` there. A server of 0.14.1 asks with `model` alone and is answered as that release's service answered: once the load is settled, the health, 500 with the reason, or 409 when a later model was asked for |
 | `POST /segments?sr=16000` | `spans`: the speech in the sound, as `[start, end]` sample pairs; 409 with no model loaded |
 | `POST /transcribe?sr=16000&live=0` | `text`, `last_language` (what it was read as), `language`; `live=1` reads it with the live line's model; 409 with no model loaded |
 | `PUT /language` with `value` (`auto`, `ko`, `en`) | `language` |
@@ -399,7 +399,8 @@ mono PCM in the body, a minute at most (413 past that). Nothing heard is written
 A 409 for no model is a service that started again: the server's client loads its own model there again (`restore`),
 gives it the language and the terms again, and asks once more. A load the service lost by starting again while the client
 followed it (nothing in use, loading or asked for) is asked for again. While no one speaks the server looks at `GET /health`
-every 10 seconds: a service that does not answer is speech `down`, one with no model gets the client's back, and one
+every 10 seconds: a service that does not answer is speech `down`, one with no model gets the client's back (loaded in a
+thread of its own, the look going on meanwhile), and one
 running another model than the server's (a load the server stopped waiting for) gets the server's again. Every one of Sidenote's own services answers `GET /health` with `ok`
 and `service`: the server (`server`, with `version`), this one and the code runner.
 

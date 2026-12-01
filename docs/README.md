@@ -48,7 +48,7 @@ Sidenote is a few programs that work together. Which of them run, and where, dep
 |:---|:---|:---|:---|
 | Capture program, `client/capture.py` | Captures the screen and the speaker sound and sends them to the server | a process the app starts | Windows Python, or the Python of a Linux desktop or a Mac |
 | Server, `server/` | Finds the problems in screens and speech, solves them with the local model or the agent, and reads the web pages the local model asks for | a process the app starts | the `sidenote` container |
-| Speech service, `server/speech_service.py` | Writes down what is said in the sound the server is sent (faster-whisper, on the CPU) | inside the server's process | the `sidenote-speech` container, which only the server reaches; none while speech is off |
+| Speech service, `server/speech_service.py` | Writes down what is said in the sound the server is sent (faster-whisper, on the CPU) | inside the server's process | the `sidenote-speech` container, which only the server reaches; none while speech is off, or while `SIDENOTE_SPEECH_URL` is empty or names another service |
 | Local model | The vision model that solves (Ollama) | this PC's Ollama | the `sidenote-llm` container, on the GPU, with no internet |
 | Web search | Sends the local model's searches to search engines (SearXNG) | none | the `sidenote-searxng` container |
 | Code runner, `runner/runner.py` | Runs the code you run from the panel and the example checks, and returns the real output | none | the `sidenote-runner` container, with no network |

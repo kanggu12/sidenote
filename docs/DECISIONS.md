@@ -2812,3 +2812,10 @@ on the panel, in Maintenance and in `./sidenote status`, and one running another
 server's again. After each change the memory of the model replaced goes back to the system (`malloc_trim`), and a model
 the old one held under the same name, the live line's `small`, is shared: eight changes stayed at 1.2 GB where they had
 reached 4.1 GB.
+
+The server's first load gives way to a choice made while it waited; when that choice cannot be had, the setting goes back
+to the saved model and the server loads it as its start does, where nothing loaded it and speech stayed off until the
+server started again. A look that finds the service without the server's model loads it in a thread of its own, so the
+look goes on saying what speech is while that load is followed. A chart's upgrade can meet either side at 0.14.1: an old
+server asks with the model alone and is answered as that release's service answered, once the load is settled; an old
+service, which loads in the request (no `wanted` in its health), is waited for as long as a load may take.
