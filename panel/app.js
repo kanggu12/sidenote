@@ -5427,18 +5427,48 @@ let refitRail = () => {};   // the column's fit, from where it is set up
 // A sentence that has ended has been heard for good; the one still going is what the microphone is
 // on now. Whisper punctuates both languages, so the split is the same for either.
 const SENTENCE_END = /(?<=[.!?…。？！])\s+/;
+// The heard card's notes while spoken problems are solved, as speech comes and goes and the panel pauses: the widest of them
+// is the room the note keeps (measureHearNotes)
+const HEAR_NOTES = {
+  paused: () => `<b>${t("Paused")}</b> ${t("Not solving what is heard")}`,
+  solving: () => t("<b>Solving</b> what was heard as a problem"),
+  waiting: () => t("Solves it as a problem <b>once the speech ends</b>"),
+  ready: () => t("Read a problem aloud and it is solved"),
+};
 function hearState() {
-  if (paused && status.voice) return `<b>${t("Paused")}</b> ${t("Not solving what is heard")}`;
+  if (paused && status.voice) return HEAR_NOTES.paused();
   if (paused) return `<b>${t("Paused")}</b>`;
   // Paused with voice solving off: Continue would not make it solve anything, so it is not offered.
   // The section is named as the settings sheet names it (the server's words), the panel's own word until they come.
   const speech = settingsMeta?.sections?.find(([sec]) => sec === "speech")?.[1] || t("Speech");
   if (!status.voice) return t("Writing it down only · to solve spoken problems: {where}", { where: `<b>${t("Solver settings")} &gt; ${escapeHtml(speech)}</b>` });
   if (!eng()?.ready) return t("No engine to solve, so writing it down only");
-  if (heard.pending) return t("<b>Solving</b> what was heard as a problem");
-  if (heard.waiting) return t("Solves it as a problem <b>once the speech ends</b>");
-  return t("Read a problem aloud and it is solved");
+  if (heard.pending) return HEAR_NOTES.solving();
+  if (heard.waiting) return HEAR_NOTES.waiting();
+  return HEAR_NOTES.ready();
 }
+// The widest of those notes, as the card's foot draws them, handed to the stylesheet (index.html, .hear-state): the key beside
+// the note stays beside it, or under it, whichever note is shown. Measured once the card is on the page, and again once the
+// panel's own faces have loaded (a fallback face's words are narrower or wider)
+let hearWidest = 0;
+function measureHearNotes() {
+  const foot = document.querySelector(".hear-foot");
+  if (!foot || foot.offsetParent === null) return;   // the card is not shown: measured when it is
+  const probe = document.createElement("p");
+  probe.className = "hear-state";
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap; width: max-content; min-width: 0";
+  foot.append(probe);
+  let widest = 0;
+  for (const note of Object.values(HEAR_NOTES)) {
+    probe.innerHTML = note();
+    widest = Math.max(widest, probe.getBoundingClientRect().width);
+  }
+  probe.remove();
+  hearWidest = Math.ceil(widest);
+  foot.style.setProperty("--hear-widest", `${hearWidest}px`);
+}
+document.fonts?.ready.then(() => { hearWidest = 0; measureHearNotes(); });
 const HEAR_FRESH = 8;   // longer than the 5 s between the server's capture messages, so the bars
 //                         do not blink off and on between two of them
 // Sentences that ended and were not taken, and why (the server's `utterance` messages with a `why`). The card writes down the last
@@ -5500,6 +5530,7 @@ function renderHear(text, lang, flags) {
   if (text !== undefined) $("hear-text").scrollTop = $("hear-text").scrollHeight;   // only on new words
   setHtml("hear-lang", heard.text.trim() ? escapeHtml(LANG_NAME[heard.lang] || (heard.lang || "").toUpperCase()) : "");
   setHtml("hear-state", hearState());
+  if (!hearWidest) measureHearNotes();
 }
 // The follow-up buttons under the newest answer depend on two things that change while that entry is not
 // drawn again: whether the server can answer a follow-up at all (a restarted one has nothing to answer it
@@ -7279,7 +7310,7 @@ function shortcutKey(e) {
 }
 const SHORTCUTS = {
   j: () => stepAnswer(1), k: () => stepAnswer(-1), c: () => copyCurrent(), r: () => reanalyze(), p: () => togglePause(),
-  "/": () => findAnswer(), h: () => practiceKey("hint"), a: () => practiceKey("answer"),
+  "/": (e) => findAnswer(e), q: (e) => askHere(e), h: () => practiceKey("hint"), a: () => practiceKey("answer"),
   z: () => { if (!undoDelete()) toast(t("Nothing to undo"), null, "info"); },   // a delete's Undo, while its notice shows
   "?": () => ($("keys-overlay").hidden ? openKeys() : closeKeys()),
 };
@@ -7301,12 +7332,40 @@ async function copyCurrent() {
   const ok = await copyText(plainAnswer(it.head.answer), entryEl(it.id)?.querySelector("[data-copy-answer]") || null);
   toast(ok ? t("Answer line copied") : t("Copy failed"), null, ok ? "done" : "bad");
 }
+// q: the question box, from wherever the keyboard is: Tab reached it only after every answer's keys, some 400 presses past 60
+// answers, and no key went there
+function askHere(e) {
+  const ask = $("ask");
+  const open = () => !ask.disabled && ask.offsetParent !== null;   // nothing to ask yet, or no box on the page
+  if (open()) atRelease(e, () => { if (open()) ask.focus(); });
+}
+// The key that takes the keyboard into a box (q, /) does it as the key is let go: held down, its repeats come to the page,
+// which takes them as the same press, where in the box they stood as the question's (the search's) first letters; and a
+// repeat a Korean keyboard's input method has typed into a box no key handler takes back
+function atRelease(e, go) {
+  if (e?.type !== "keydown") { go(); return; }
+  const code = e.code || e.key, from = document.activeElement;
+  const done = (u) => {
+    if (u.type === "keyup" && (u.code || u.key) !== code) return;   // another key let go first
+    document.removeEventListener("keyup", done, true);
+    window.removeEventListener("blur", done);
+    // none when the window was left with the key still down, or when the person moved on meanwhile: clicked into another
+    // box, opened a menu or a sheet, began drawing a region. Letting go took the keyboard from them all the same
+    if (u.type === "keyup" && document.activeElement === from && pageAtRest()) go();
+  };
+  document.addEventListener("keyup", done, true);
+  window.addEventListener("blur", done);
+}
+// Nothing over the page: no menu, list or sheet open, no region being drawn
+function pageAtRest() {
+  return !drawing && !comboOpen && ["menu", "export-menu", "keys-overlay", "heard-overlay", "deleted-overlay", "maint-overlay",
+    "setup-overlay", "capture-overlay", "settings-overlay"].every((id) => $(id).hidden);
+}
 // /: the contents' search, its words picked so what is typed takes their place
-function findAnswer() {
+function findAnswer(e) {
   const q = $("hist-q");
   if (q.offsetParent === null) return;   // no answers yet: the search is not there
-  q.focus();
-  q.select();
+  atRelease(e, () => { if (q.offsetParent === null) return; q.focus(); q.select(); });
 }
 // h and a: Practice's two keys, on the current answer while Practice keeps it back
 function practiceKey(which) {
@@ -8715,7 +8774,7 @@ document.addEventListener("keydown", (e) => {
   // Drawing a region is its own mode, ended by Escape: nothing starts behind it
   if (SHORTCUTS[key] && !drawing && (key === "?" || ($("menu").hidden && $("export-menu").hidden && !comboOpen))) {
     e.preventDefault();                                    // the letter is not typed anywhere, and / opens no find bar
-    if (!e.repeat || key === "j" || key === "k") SHORTCUTS[key]();   // held down, only j and k go on
+    if (!e.repeat || key === "j" || key === "k") SHORTCUTS[key](e);   // held down, only j and k go on
     return;
   }
   if (["ArrowUp", "PageUp", "Home"].includes(e.key) || (e.key === " " && e.shiftKey)) stopFollowing();

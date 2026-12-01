@@ -2172,6 +2172,107 @@ def group_menus_rail(br, s):
         ctx.close()
 
 
+def group_feature_keys(br, s):
+    """The keys that open a feature, the heard card's foot and the welcome's lines, on phones and desktops, at the browser's
+    zoom, in both languages:
+    - Export and What was heard say what they open in a word beside their icon, inside their card, and the contents' day and
+      type pickers keep their words whole beside Export (on a phone at 125 and 150% they were squeezed into each other);
+    - Draw a region, which acts at once, keeps its icon alone, clear of the screen card's title;
+    - the heard card's key takes no line from its note, and stays where it is whichever note speech brings: it went under
+      the longer notes and back, and the card grew and shrank by a line as a person spoke;
+    - the welcome's headline and subtitle end as sentences do, not on one word alone."""
+    if not T.group("the keys that open a feature, and the welcome's lines"):
+        return
+    keys = {"#hist-export": ".card.history", "#hear-kept": ".card"}
+    rows = many(4)
+    for r in rows:
+        r["thumb"] = h.thumb(1920, 1080)   # the screen card, with its title and Draw a region
+    words = """(keys) => Object.entries(keys).map(([k, card]) => { const b = document.querySelector(k), word = b?.querySelector('.lab-word');
+        if (!b || !word) return [k, null]; const r = b.getBoundingClientRect(), c = b.closest(card).getBoundingClientRect(), wr = word.getBoundingClientRect();
+        return [k, { word: Math.round(wr.width), inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, text: word.textContent.trim() }]; })"""
+    # the contents' tools: no two of them over each other, and each picker's words inside its key, clear of its mark (the
+    # pickers' own selects stay in the row as unseen stand-ins, one over the other)
+    pickers = """() => { const tools = $('hist-tools'); const items = [...tools.children].filter((e) => e.tagName !== 'SELECT' && e.getBoundingClientRect().width > 2);
+        const rects = items.map((e) => e.getBoundingClientRect()); let over = 0;
+        for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { const a = rects[i], b = rects[j];
+          if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) over++; }
+        const cut = [...tools.querySelectorAll('.combo.pick')].filter((c) => c.getBoundingClientRect().width > 2).map((c) => {
+          const g = document.createRange(); g.selectNodeContents(c.querySelector('.combo-val')); const t = g.getBoundingClientRect();
+          const b = c.querySelector('.combo-btn').getBoundingClientRect(), m = c.querySelector('.combo-mark')?.getBoundingClientRect();
+          return t.left < b.left - 0.5 || t.right > (m ? m.left : b.right) + 0.5 ? c.querySelector('.combo-val').textContent.trim() : null; }).filter(Boolean);
+        // the day's picker showing the widest day of two years, as this page writes days (fmtDay): inside its key too
+        const day = tools.querySelector('.combo.pick .combo-val'), keep = day.textContent, pen = document.createElement('canvas').getContext('2d');
+        pen.font = getComputedStyle(day).font; let widest = '';
+        for (let i = 0; i < 731; i++) { const label = fmtDay(Date.UTC(2026, 0, 1) + i * 864e5); if (pen.measureText(label).width > pen.measureText(widest).width) widest = label; }
+        day.textContent = widest; const g = document.createRange(); g.selectNodeContents(day); const t = g.getBoundingClientRect();
+        const m = day.closest('.combo-btn').querySelector('.combo-mark').getBoundingClientRect(); day.textContent = keep;
+        if (t.right > m.left + 0.5) cut.push(widest);
+        return { over, cut, n: items.length }; }"""
+    # where each of the contents' tools stands, row by row, as the search's own top sees it: the same whatever is picked
+    rowsof = """() => { const tools = $('hist-tools'), top0 = $('hist-q').getBoundingClientRect().top;
+        return [...tools.children].filter((e) => e.tagName !== 'SELECT' && e.getBoundingClientRect().width > 2)
+          .map((e) => [e.id || e.className, Math.round(e.getBoundingClientRect().top - top0)]); }"""
+    roi = """() => { const roi = $('roi-draw'), k = roi.getBoundingClientRect(), title = $('shot-title')?.querySelector('.st-t')?.getBoundingClientRect();
+        return { word: Math.round(roi.querySelector('.lab-word')?.getBoundingClientRect().width || 0),
+                 overTitle: title && title.width && k.width ? Math.round(title.right - k.left) : null }; }"""
+    # each note the heard card shows while spoken problems are solved: its lines with the key beside it and without (counted
+    # on its words: a paragraph's own box is one rectangle however many lines it holds), and whether the key is under it
+    foot = """() => { const note = $('hear-state'), kept = $('hear-kept'), out = {};
+        const lines = () => { const g = document.createRange(); g.selectNodeContents(note); return new Set([...g.getClientRects()].map((r) => Math.round(r.top))).size; };
+        for (const name of ['ready', 'solving', 'waiting', 'paused']) {
+          paused = name === 'paused'; status.voice = true; heard.pending = name === 'solving'; heard.waiting = name === 'waiting'; renderHear();
+          const withKey = lines(), k = kept.getBoundingClientRect(), n = note.getBoundingClientRect();
+          kept.hidden = true; const alone = lines(); kept.hidden = false;
+          out[name] = { text: note.textContent.trim().slice(0, 28), withKey, alone, under: k.top >= n.bottom - 1 }; }
+        paused = false; heard.pending = false; heard.waiting = false; renderHear(); return out; }"""
+    held = s.heard
+    s.heard = {"days": ["2026-01-02"], "day": "2026-01-02", "lines": [{"ts": 1767312000, "text": "x"}]}   # something kept
+    try:
+        for w, hgt, zoom in ((360, 780, 1.0), (390, 844, 1.0), (1024, 768, 1.0), (1280, 800, 1.0), (1920, 1080, 1.0),
+                             (360, 780, 1.25), (390, 844, 1.25), (360, 780, 1.5), (390, 844, 1.5)):
+            for loc, query in (("ko-KR", ""), ("en-US", "?lang=en")):
+                at = f"{w} px at {round(zoom * 100)}%, {loc}"
+                p = Page(br, s, rows, w=w, h=hgt, settle=400, locale=loc, query=query, zoom=zoom)
+                p.send(support.settings_message())   # the heard card's notes name a settings section in the server's words
+                p.js("() => { $('hear').hidden = false; settingsValues.speech_keep = true; heardAny = true; syncHeardKeys(); }")
+                p.wait(300)
+                got = p.js(words, keys)
+                bad = [(k, g) for k, g in got if not g or g["word"] < 10 or not g["inside"]]
+                check(f"{at}: Export and What was heard say what they open in a word, inside their card", not bad, bad or got)
+                tools = p.js(pickers)
+                check(f"{at}: the contents' pickers keep their words whole beside Export, nothing over another",
+                      tools["over"] == 0 and not tools["cut"] and tools["n"] >= 4, tools)
+                shape = p.js(rowsof)
+                p.js("""() => { for (const [id, i] of [['hist-day', 1], ['hist-kind', 1]]) { const sel = $(id);
+                    if (sel.options[i]) { sel.value = sel.options[i].value; sel.dispatchEvent(new Event('change')); syncPick(sel); } } }""")
+                p.wait(150)
+                picked = p.js(rowsof)
+                check(f"{at}: the contents' tools keep their shape as a day and a type are picked", picked == shape, [shape, picked])
+                r = p.js(roi)
+                check(f"{at}: Draw a region keeps its icon alone, clear of the screen card's title",
+                      r["word"] <= 1 and r["overTitle"] is not None and r["overTitle"] <= 0, r)
+                notes = p.js(foot)
+                check(f"{at}: the heard card's key takes no line from any of its notes, and stays beside them or under them all",
+                      len({n["text"] for n in notes.values()}) == 4 and all(n["withKey"] == n["alone"] for n in notes.values())
+                      and len({n["under"] for n in notes.values()}) == 1, notes)
+                p.close()
+    finally:
+        s.heard = held
+    lone = """() => [...document.querySelectorAll('#welcome :is(h1, p.lede)')].map((el) => { const tops = [];
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const re = /\\S+/g; let m;
+          while ((m = re.exec(n.data))) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+            const b = r.getClientRects()[0]; if (b) tops.push(Math.round(b.top)); } }
+        const last = tops[tops.length - 1]; return [el.tagName, new Set(tops).size, tops.filter((t) => Math.abs(t - last) < 3).length]; })"""
+    for w, hgt, zoom in ((360, 780, 1.0), (390, 844, 1.0), (768, 1024, 1.0), (360, 780, 1.25), (390, 844, 1.25), (360, 780, 1.5), (390, 844, 1.5)):
+        for loc, query in (("ko-KR", ""), ("en-US", "?lang=en")):
+            p = Page(br, s, [], w=w, h=hgt, settle=400, locale=loc, query=query, zoom=zoom)
+            got = p.js(lone)
+            check(f"{w} px at {round(zoom * 100)}%, {loc}: the welcome's headline and subtitle end with more than one word on their last line",
+                  len(got) == 2 and all(lines == 1 or on_last >= 2 for _, lines, on_last in got), got)
+            p.close()
+
+
 def group_toast_edges(br, s):
     """A notice as wide as the cards stands on their edges at every width: under the bar on a phone, and over the signals' own
     row at 768 px, where it stood 2 px inside the card under it."""
@@ -2210,7 +2311,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         br = pw.chromium.launch()
-        for group in (group_audit, group_asked, group_named, group_found, group_controls, group_top_layers, group_star, group_recheck, group_motion, group_rail, group_answers, group_overlays, group_release, group_column_kept, group_menus_rail, group_toast_edges):
+        for group in (group_audit, group_asked, group_named, group_found, group_controls, group_top_layers, group_star, group_recheck, group_motion, group_rail, group_answers, group_overlays, group_release, group_column_kept, group_menus_rail, group_toast_edges, group_feature_keys):
             group(br, s)
         br.close()
     if os.environ.get("AUDIT_REPORT"):

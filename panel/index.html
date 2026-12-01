@@ -1727,6 +1727,10 @@
     border: 1px solid var(--glass-line); box-shadow: var(--glass-rim), var(--lift); }
   /* Over the welcome, before any answer, the bands take their room instead: floating, two or more covered its headline */
   :root[data-skin="classic"]:has(#welcome:not([hidden])) .alerts:not(:empty) { margin-bottom: 0; }
+  /* The welcome's lines end as a sentence does, never on one word alone (its subtitle at 360 px left "적음" or "in order"
+     on a line of its own) */
+  #welcome :is(h1, h2, p) { text-wrap: pretty; }
+  #welcome h1 { text-wrap: balance; }   /* a headline of a few words: pretty still left its last one alone on a phone */
   /* What needs attention is the one place the frame takes colour: a plain notice in green, a warning in orange, a fault in red */
   :root[data-skin="classic"] .alert { --tone: #2eb67d; }
   :root[data-skin="classic"] .alert.warn { --tone: #e8912d; }
@@ -3402,6 +3406,27 @@
   html.bands-in-bar[data-skin="classic"] .alerts .alert .btn { height: 28px; }
   html.bands-in-bar .alerts .alert .btn.icon { width: 28px; }
   :root[data-skin="classic"] .hear-foot > .btn:has(svg) { width: 28px; height: 28px; padding: 0; justify-content: center; }
+  /* A key that opens a feature says what it opens in a word beside its icon: Export's menu, the days of what was heard. An
+     icon alone left the way in unsaid; the keys that act at once (draw a region, copy, clear, fold) keep theirs */
+  :root[data-skin="classic"] :is(#hist-export, #hear-kept) > span.lab-word { position: static; width: auto; height: auto; overflow: visible; clip: auto; margin-left: 5px; font-size: 12.5px; }
+  :root[data-skin="classic"] :is(.rail .hist-tools #hist-export, .hear-foot > #hear-kept) { width: auto; padding: 0 9px; }
+  /* ...and where the heard card's note and that key do not fit one line, the key goes under it, at the end: the note, read
+     first, keeps its line (in English it broke into two beside the key). The note keeps the room of the widest note speech
+     brings (--hear-widest, app.js measureHearNotes), so the key stays where it is as a person starts and stops speaking:
+     it went under the longer notes and back, and the card grew and shrank by a line each time */
+  .hear-foot { flex-wrap: wrap; row-gap: 6px; }
+  .hear-state { flex: 1 1 auto; min-width: min(var(--hear-widest, 0px), 100%); }
+  .hear-foot > #hear-kept { margin-left: auto; }
+  /* The contents' day and type pickers keep their words: never narrower than All days and All types (96 px holds either in
+     both languages), the same whatever is picked, so the row keeps one shape as a day or a type is chosen, and a longer
+     choice ends in an ellipsis. Where they and Export's word do not fit one row (a phone at a raised zoom squeezed them
+     until the words ran into each other), Export goes under them, at the end, as the heard card's key does */
+  .hist-tools .combo.pick, :root[data-skin="classic"] .rail .hist-tools :is(.combo.pick, .combo.pick:first-of-type) { min-width: 96px; }
+  /* the day's picker as wide as the widest day it shows, Mon, Sept 14 in English (Korean's widest, 01.01(목), fits in 96 px):
+     the days split the row evenly with the types, and a chosen day was cut to "Sun, Nov…" on a phone */
+  :root[lang="en"] .hist-tools .combo.pick:first-of-type, :root[lang="en"][data-skin="classic"] .rail .hist-tools .combo.pick:first-of-type { min-width: 116px; }
+  .hist-tools .combo.pick .combo-val, :root[data-skin="classic"] .rail .hist-tools .combo.pick .combo-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-tools > #hist-export { margin-left: auto; }
   :root[data-skin="classic"] .rail .hist-tools input { height: 30px; }
   @media (max-width: 760px) {
     /* A band's words take the band's width and its key goes under them: beside the key they had 170 of 334 px at 390, the
@@ -3622,6 +3647,7 @@
       <div class="set"><span class="lbl" data-t>Reanalyze</span><span class="ctl"><kbd class="cmd">r</kbd></span></div>
       <div class="set"><span class="lbl" data-t>Pause or continue</span><span class="ctl"><kbd class="cmd">p</kbd></span></div>
       <div class="set"><span class="lbl" data-t>Find an answer</span><span class="ctl"><kbd class="cmd">/</kbd></span></div>
+      <div class="set"><span class="lbl" data-t>Ask a question</span><span class="ctl"><kbd class="cmd">q</kbd></span></div>
       <div class="set"><span class="lbl" data-t>Show a hint</span><span class="ctl"><kbd class="cmd">h</kbd></span><p class="help" data-t>In practice mode, the marked answer</p></div>
       <div class="set"><span class="lbl" data-t>Show the answer</span><span class="ctl"><kbd class="cmd">a</kbd></span><p class="help" data-t>In practice mode, the marked answer</p></div>
       <div class="set"><span class="lbl" data-t>Undo a delete</span><span class="ctl"><kbd class="cmd">z</kbd></span><p class="help" data-t>While its notice is shown</p></div>

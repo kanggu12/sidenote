@@ -396,6 +396,62 @@ def group_edges(br, s):
     p.wait(200)
     check("...and the letters are keys again", p.js("() => $('hist-q').value") == "이전" and p.js("() => viewId") != before, [before, p.js("() => viewId"), p.js("() => $('hist-q').value")])
     p.js("() => { const q = $('hist-q'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); }")
+    # q into the question box from wherever the keyboard is (Tab came to it after every answer's keys), and what is typed
+    # then is the question's, not keys
+    p.js("() => document.activeElement.blur()")
+    p.page.keyboard.press("q")
+    p.wait(80)
+    p.page.keyboard.type("jk")
+    p.wait(80)
+    asked = p.js("() => [document.activeElement.id, $('ask').value]")
+    check("q goes to the question box, and the letters typed there are the question's", asked == ["ask", "jk"], asked)
+    p.js("() => { const a = $('ask'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); a.blur(); }")
+    # q or / held down a moment: the key's repeats are the same press and type nothing into the box it opened, while a key
+    # held down there afterwards types as it does in any box
+    for key, box in (("q", "ask"), ("/", "hist-q")):
+        p.js("() => document.activeElement.blur()")
+        for _ in range(4):
+            p.page.keyboard.down(key)   # Playwright sends the second and later downs as the key's repeats
+        p.page.keyboard.up(key)
+        p.wait(80)
+        typed = p.js("(id) => [document.activeElement.id, $(id).value]", box)
+        p.page.keyboard.down("z")
+        p.page.keyboard.down("z")
+        p.page.keyboard.up("z")
+        p.wait(80)
+        then = p.js("(id) => $(id).value", box)
+        check(f"{key} held down types nothing into the box it opens, and a key held there afterwards types", typed == [box, ""] and then == "zz", [typed, then])
+        p.js("(id) => { const a = $(id); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); a.blur(); }", box)
+    # ...and a Korean keyboard's q, which Chromium hears as ㅂ: sent as a real key is, each repeat carrying its letter
+    cdp = p.ctx.new_cdp_session(p.page)
+    p.js("() => document.activeElement.blur()")
+    for i in range(4):
+        cdp.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "ㅂ", "code": "KeyQ", "windowsVirtualKeyCode": 81, "text": "ㅂ", "autoRepeat": i > 0})
+    cdp.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "ㅂ", "code": "KeyQ", "windowsVirtualKeyCode": 81})
+    p.wait(100)
+    typed = p.js("() => [document.activeElement.id, $('ask').value]")
+    check("a Korean keyboard's q (ㅂ) held down: the question box, with nothing typed in it", typed == ["ask", ""], typed)
+    p.js("() => { const a = $('ask'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); a.blur(); }")
+    cdp.detach()
+    # ...and letting go of it takes the keyboard nowhere once the person has moved on: into the search they clicked, or to
+    # a menu opened while the key was down (letting go closed the menu and took the keyboard from the search)
+    p.js("() => document.activeElement.blur()")
+    p.page.keyboard.down("q")
+    p.page.click("#hist-q")
+    p.page.keyboard.up("q")
+    p.wait(80)
+    clicked = p.js("() => document.activeElement.id")
+    p.js("() => document.activeElement.blur()")
+    p.page.keyboard.down("q")
+    p.js("() => toggleMenu(true)")
+    p.page.keyboard.up("q")
+    p.wait(80)
+    opened = p.js("() => [document.activeElement.id, $('menu').hidden]")
+    p.page.keyboard.press("Escape")
+    p.wait(80)
+    check("q let go after the person moved on: the search they clicked keeps the keyboard, the menu they opened stays open",
+          clicked == "hist-q" and opened[0] != "ask" and opened[1] is False, [clicked, opened])
+    p.js("() => { const q = $('hist-q'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); document.activeElement?.blur?.(); }")
     # Drawing a region: no key starts anything behind it, and Escape still ends it
     p.js("() => { document.activeElement?.blur?.(); window.__sent.length = 0; drawing = { url: '', start: null, box: null }; }")
     for key in "rpj?":
@@ -432,9 +488,9 @@ def group_edges(br, s):
 
 
 # ---------------------------------------------------------------- the keys
-KEYS = ["j", "k", "c", "r", "p", "/", "h", "a", "z", "?", "Esc"]
-WORDS_KO = ["다음 답", "이전 답", "정답 한 줄 복사", "다시 분석", "일시정지 또는 계속하기", "답 찾기", "힌트 보기", "정답 보기", "삭제 되돌리기", "단축키", "닫기"]
-WORDS_EN = ["Next answer", "Previous answer", "Copy the one-line answer", "Reanalyze", "Pause or continue", "Find an answer", "Show a hint", "Show the answer",
+KEYS = ["j", "k", "c", "r", "p", "/", "q", "h", "a", "z", "?", "Esc"]
+WORDS_KO = ["다음 답", "이전 답", "정답 한 줄 복사", "다시 분석", "일시정지 또는 계속하기", "답 찾기", "질문하기", "힌트 보기", "정답 보기", "삭제 되돌리기", "단축키", "닫기"]
+WORDS_EN = ["Next answer", "Previous answer", "Copy the one-line answer", "Reanalyze", "Pause or continue", "Find an answer", "Ask a question", "Show a hint", "Show the answer",
             "Undo a delete", "Keyboard shortcuts", "Close"]
 
 
