@@ -843,6 +843,79 @@ def group_place(br, s):
         p.close()
 
 
+# A math answer's working as a real one is written: display and inline formulas, a list and a table of values
+MATH_BODY = ("**풀이**\n\n$$\\int_0^1 x^2\\,dx = \\left[\\frac{x^3}{3}\\right]_0^1 = \\frac{1}{3}$$\n\n"
+             "1. 치환 $u = x^2$ 이면 $du = 2x\\,dx$ 이다.\n2. 경계는 $u(0)=0$, $u(1)=1$ 이다.\n3. 따라서 $\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$ 와 같이 정리된다.\n\n"
+             "| 단계 | 값 |\n|---|---|\n| 1 | $\\frac{1}{3}$ |\n| 2 | $\\sqrt{2}$ |\n\n검산: $\\lim_{n\\to\\infty} \\frac{1}{n}\\sum_{k=1}^{n}(k/n)^2 = 1/3$.\n")
+
+
+def group_open_later(br, s):
+    """Older answers of the kinds that never fold (a short answer, a choice, a result) are open with their words at once, and
+    what is drawn on them waits until they come near the view: drawn at once, 200 of them took eight times as long as folded
+    answers, with 130,000 nodes. Drawn as they come near, the answer being read stays where it is."""
+    if not T.group("older open answers drawn as they come near"):
+        return
+    rows = [row(4000 + i, "math", f"문제 {i}", "1/3", MATH_BODY, ago=200000 - i * 600) for i in range(40)]
+    p = Page(br, s, rows, w=1280, h=900, theme="light")
+    p.wait(600)
+    got = p.js("""() => { const far = [], words = []; for (const id of thread) { const e = entryEl(id), r = e.getBoundingClientRect();
+        words.push(e.querySelector('[data-body]')?.textContent.includes('경계는') && !e.classList.contains('folded'));
+        if (r.bottom < -2400 || r.top > innerHeight + 2400) far.push(e.querySelectorAll('.katex').length); }
+      return { words, far }; }""")
+    check("every older math answer is open, its working's words on the page at once (Find and the Contents see them)",
+          len(got["words"]) == 40 and all(got["words"]), got["words"].count(False))
+    check("...and one far from the view has its formulas drawn only when it comes near",
+          len(got["far"]) > 10 and sum(got["far"]) == 0, got["far"][:8])
+    # Scrolled up to the oldest: what comes near is drawn, and the answer at the top of the view does not move as the ones
+    # above it grow
+    p.js("() => { const e = entryEl(thread[5]); window.scrollBy(0, e.getBoundingClientRect().top - 200); }")
+    p.wait(700)
+    kept = p.js("() => ({ top: Math.round(entryEl(thread[5]).getBoundingClientRect().top), drawn: entryEl(thread[5]).querySelectorAll('.katex').length, above: entryEl(thread[4]).querySelectorAll('.katex').length })")
+    check("an answer brought near is drawn, those just above it too, and the one read stays where it was put",
+          kept["drawn"] > 0 and kept["above"] > 0 and abs(kept["top"] - 200) <= 4, kept)
+    # Moved fast (a scrollbar dragged, a page key held), what comes into view is drawn before the frame is painted: drawn on
+    # the observer's word alone, which comes after it, formulas as typed showed for a frame or two
+    fast = p.js("""async () => { const waiting = () => document.querySelectorAll('.entry[data-later="1"]');
+        const before = waiting().length, seen = [];
+        for (let i = 0; i < 8; i++) {
+          // read last before this scroll's frame is painted: asked for in the scroll's event after the page's own handler, this
+          // runs after it (at the page's end no scroll comes, and the wait gives up)
+          const frame = new Promise((r) => { addEventListener('scroll', () => requestAnimationFrame(() => r()), { once: true }); setTimeout(r, 400); });
+          window.scrollBy(0, 3 * innerHeight);
+          await frame;
+          seen.push([...waiting()].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).length);
+        }
+        return { before, seen }; }""")
+    check("moved fast through answers waiting to be drawn, none comes into view undrawn",
+          fast["before"] > 0 and sum(fast["seen"]) == 0, fast)
+    left = p.js("""() => { dispatchEvent(new Event('beforeprint')); return document.querySelectorAll('.entry[data-later="1"]').length; }""")
+    check("...and printed, every answer is drawn first", left == 0, left)
+    check("the page threw nothing", not p.errors, p.errors[:2])
+    p.close()
+
+
+def group_flow_edge(br, s):
+    """A flow of steps named in code, on a phone: a step whose name is longer than the line breaks inside its box. The last
+    step, which has no arrow after it, ran past the card's edge with a name of 39 letters at 360 px."""
+    if not T.group("a flow's last step on a phone"):
+        return
+    body = "경로:\n\n`parse` → `validate` (L1) → `AbstractSingletonProxyFactoryBeanImpl1`\n"
+    # 390 px at the browser's 150%: 260 of the page's own pixels, where the name ran 107 px past the card
+    for w, theme in ((360, "light"), (260, "dark")):
+        p = Page(br, s, [], w=w, h=800, theme=theme)
+        p.answer(4100, "work", "", "흐름", body)
+        p.wait(400)
+        got = p.js("""() => { const e = entryEl(4100), f = e.querySelector('.md .v-flow'); if (!f) return null; const fr = f.getBoundingClientRect(), cr = e.getBoundingClientRect();
+            const steps = [...f.querySelectorAll(':scope > span')].map((x) => x.getBoundingClientRect());
+            return { past: Math.max(...steps.map((r) => r.right - fr.right)), card: Math.max(...steps.map((r) => r.right - cr.right)),
+                     wrap: getComputedStyle(f.querySelector(':scope > span:last-child > code')).overflowWrap }; }""")
+        check(f"{w} px {theme}: every step of a flow of code stays inside the flow and the card, the last one too",
+              bool(got) and got["past"] <= 0.5 and got["card"] <= 0.5, got)
+        check(f"{w} px {theme}: ...its name breaking inside its box (overflow-wrap anywhere, not an older rule's break-word)",
+              bool(got) and got["wrap"] == "anywhere", got)
+        p.close()
+
+
 def main() -> int:
     support.need_vendor(h.PANEL)
     group_stylesheet()
@@ -850,7 +923,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         br = pw.chromium.launch()
-        for group in (group_material, group_motion, group_ribbon, group_engines, group_drawn, group_readable, group_skip, group_heard, group_release, group_matrix, group_study, group_place, group_shots):
+        for group in (group_material, group_motion, group_ribbon, group_engines, group_drawn, group_readable, group_skip, group_heard, group_release, group_matrix, group_study, group_place, group_open_later, group_flow_edge, group_shots):
             group(br, s)
         br.close()
     return T.end()

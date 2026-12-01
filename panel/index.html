@@ -2467,6 +2467,11 @@
   :root[data-skin="classic"] .v-flow > span { padding: 4px 11px; color: var(--ink); background: var(--v-soft); border: 1px solid var(--v-line); border-radius: 3px; overflow-wrap: anywhere; }
   /* A step named in code keeps the code's letters, and none of its chip: a box drawn in the step's box */
   :root[data-skin="classic"] .md .v-flow > span > code { padding: 0; background: none; border: 0; box-shadow: none; color: inherit; font-size: .93em; font-weight: 560; }
+  /* ...and a name longer than the line breaks inside its box, as a step of words does: a line's code breaks only where it
+     overflows (break-word), which leaves its whole length as the step's least width, and the last step, which has no arrow
+     to keep room for and so no width of its own, ran out past the card on a phone. The other steps' max-width holds them */
+  :root[data-skin="classic"] .md .v-flow > span > code { overflow-wrap: anywhere; }
+  :root[data-skin="classic"] .v-flow > span { max-width: 100%; }
   :root[data-skin="classic"] .v-flow > svg { width: 17px; height: 17px; flex: none; color: var(--v); }
   /* An arrow stays on the line of the step before it: the step keeps the arrow's room and the spaces round it as its margin
      (5 + 17 + 5 px), and the arrow stands in it, taking no room of its own; the flow's gap between them is none, as a gap

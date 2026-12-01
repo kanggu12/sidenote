@@ -2117,13 +2117,100 @@ def group_top_layers(br, s):
     p.close()
 
 
+def group_menus_rail(br, s):
+    """Export's menu and the contents' two lists with their key at the window's foot, in the rail beside the answers and on a
+    phone, at the browser's zoom: under the key, or over it inside the contents' card, never over the key itself. In the rail,
+    which stays in the window as the page scrolls, the key went back a frame after the page scrolled to make room, and the
+    list hung over it and the card's title (1280x800, and 1920x1080 at 150%)."""
+    if not T.group("the contents' menus in the rail"):
+        return
+    rows = [row(4200 + i, k, f"문제 {i}", "답", "풀이", ago=90000 * (i % 4) + 600 - i) for i, k in enumerate(["short", "math", "essay", "work", "mcq", "coding"] * 4)]
+    keys = (("Export's menu", "#hist-export", "#export-menu"), ("the dates' list", '.combo-btn[data-proxy="hist-day"]', ".combo-list:not([hidden])"),
+            ("the types' list", '.combo-btn[data-proxy="hist-kind"]', ".combo-list:not([hidden])"))
+    for w, hgt, zoom in ((1280, 800, 1.0), (1920, 1080, 1.5), (390, 844, 1.0)):
+        # the browser's zoom: a window of w x hgt device pixels is w/zoom CSS pixels wide, at zoom device pixels each
+        ctx = br.new_context(viewport={"width": round(w / zoom), "height": round(hgt / zoom)}, device_scale_factor=zoom, locale=support.LOCALE,
+                             reduced_motion="reduce")
+        page = ctx.new_page()
+        page.add_init_script(h.SOCKET)
+        s.rows = rows
+        page.goto(s.url, wait_until="load")
+        page.wait_for_function("() => !!(window.__sock && window.__sock.onmessage)")
+        page.wait_for_timeout(900)
+        for name, key, menu in keys:
+            page.evaluate("(k) => { window.scrollTo(0, 0); document.querySelector(k).scrollIntoView({ block: 'end' }); }", key)   # the key at the foot
+            page.wait_for_timeout(100)
+            page.evaluate("(k) => document.querySelector(k).click()", key)
+            page.wait_for_timeout(250)
+            got = page.evaluate("""([k, m]) => { const key = document.querySelector(k).getBoundingClientRect(), el = document.querySelector(m);
+                const list = el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null, card = document.querySelector('.card.history').getBoundingClientRect();
+                return list ? { list: [Math.round(list.top), Math.round(list.bottom)], key: [Math.round(key.top), Math.round(key.bottom)], card: Math.round(card.top), h: innerHeight } : null; }""",
+                                [key, menu])
+            check(f"{w}x{hgt} at {round(zoom * 100)}%: {name} opens clear of its key, inside the window and the contents' card",
+                  bool(got) and (got["list"][0] >= got["key"][1] or got["list"][1] <= got["key"][0]) and got["list"][0] >= got["card"] and got["list"][1] <= got["h"], got)
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(120)
+            # A scroll the person makes a moment later, either way: the list closes, or stays beside its key. Read when the
+            # scroll's event came, the key in the rail still stood where it was, and the list stayed over the Contents' rows
+            for dy in (150, -150):
+                page.evaluate("(k) => { window.scrollTo(0, 0); document.querySelector(k).scrollIntoView({ block: 'end' }); }", key)
+                page.wait_for_timeout(100)
+                page.evaluate("(k) => document.querySelector(k).click()", key)
+                page.wait_for_timeout(250)
+                page.mouse.move(round(w / zoom / 3), round(hgt / zoom / 2))
+                page.mouse.wheel(0, dy)
+                page.wait_for_timeout(300)
+                after = page.evaluate("""([k, m]) => { const key = document.querySelector(k).getBoundingClientRect(), el = document.querySelector(m);
+                    const list = el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null;
+                    return list ? { list: [Math.round(list.top), Math.round(list.bottom)], key: [Math.round(key.top), Math.round(key.bottom)] } : { closed: true }; }""",
+                                      [key, menu])
+                beside = after.get("closed") or (0 <= after["list"][0] - after["key"][1] <= 10) or (0 <= after["key"][0] - after["list"][1] <= 10)
+                check(f"{w}x{hgt} at {round(zoom * 100)}%: {name}, scrolled {'down' if dy > 0 else 'up'} a moment after it opened, closes or stays beside its key",
+                      bool(beside), after)
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(120)
+        ctx.close()
+
+
+def group_toast_edges(br, s):
+    """A notice as wide as the cards stands on their edges at every width: under the bar on a phone, and over the signals' own
+    row at 768 px, where it stood 2 px inside the card under it."""
+    if not T.group("a notice on the cards' edges"):
+        return
+    rows = [row(4300 + i, "essay", f"문제 {i}", "답", "풀이", ago=600 - i) for i in range(4)]
+    long = "Capture program not connected: run ./sidenote capture in the server's terminal, then wait a few seconds for it to connect again"
+    for w in (360, 390, 414, 540, 768):
+        p = Page(br, s, rows, w=w, h=900, theme="light", locale="en-US")
+        p.js("(m) => toast(m, null, 'warn')", long)
+        p.wait(300)
+        got = p.js("""() => { const a = document.querySelector('#toast .alert').getBoundingClientRect(), c = document.getElementById('thread').getBoundingClientRect();
+            return { toast: [Math.round(a.left * 10) / 10, Math.round(a.right * 10) / 10], cards: [c.left, c.right] }; }""")
+        check(f"{w} px: a long notice stands on the cards' edges", abs(got["toast"][0] - got["cards"][0]) <= 0.5 and abs(got["toast"][1] - got["cards"][1]) <= 0.5, got)
+        p.close()
+    # A notice of a few words under the bar, centred on the window while a fault's band holds the bar: an edge that falls a
+    # few pixels from the cards' edge stands on it. At 1100 px it stood 2.5 px inside the card's right edge, by chance
+    mid = "캡처 프로그램 연결 안 됨: 서버 터미널에서 실행"
+    near = []
+    for w in (1024, 1100, 1280):
+        p = Page(br, s, rows, w=w, h=900, theme="light")
+        p.drop()
+        p.wait(400)
+        p.js("(m) => toast(m, null, 'warn')", mid)
+        p.wait(300)
+        got = p.js("""() => { const a = document.querySelector('#toast .alert').getBoundingClientRect(), c = document.getElementById('thread').getBoundingClientRect();
+            return [a.left - c.left, c.right - a.right].map((x) => Math.round(x * 10) / 10); }""")
+        near += [(w, x) for x in got if 0.5 < abs(x) <= 8]
+        p.close()
+    check("a notice under the bar beside a fault's band: no edge a few pixels off the cards' edge", not near, near)
+
+
 def main() -> int:
     support.need_vendor(h.PANEL)
     s = Stand("layout")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         br = pw.chromium.launch()
-        for group in (group_audit, group_asked, group_named, group_found, group_controls, group_top_layers, group_star, group_recheck, group_motion, group_rail, group_answers, group_overlays, group_release, group_column_kept):
+        for group in (group_audit, group_asked, group_named, group_found, group_controls, group_top_layers, group_star, group_recheck, group_motion, group_rail, group_answers, group_overlays, group_release, group_column_kept, group_menus_rail, group_toast_edges):
             group(br, s)
         br.close()
     if os.environ.get("AUDIT_REPORT"):

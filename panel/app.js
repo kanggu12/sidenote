@@ -4538,9 +4538,55 @@ function paintItem(it, final) {
     if (va && v.answer) renderInto(va, v.answer, true);
     renderInto(vb, it.verify.verdict === "fix" ? v.body : it.verify.text);
   }
-  if (!it.live) { bodyEl.classList.remove("cursor"); if (final) enhance(el); }
+  if (!it.live) { bodyEl.classList.remove("cursor"); if (final) drawSoon(it, el); }
   else { holdPictures(bodyEl); textStyle(el); typesetMath(el); liveCode(bodyEl); }
 }
+// An older answer that stays open (OPEN_KINDS) far from the view: its words are on the page at once, for reading, Find and
+// the Contents, and what is drawn on them (formulas, highlighting, flows, tables' bars: enhance) waits until it comes near.
+// Drawn at once, 200 restored answers of a kind that never folds took eight times as long as folded ones, and as many nodes
+const DRAW_NEAR = 1200;   // px above and below the window: drawn well before it can be seen, scrolling fast or by a page key
+const nearView = (el) => {
+  if (!el.isConnected || el.closest("[hidden]")) return false;   // not laid out: its place is not known yet, the watcher waits for it
+  const r = el.getBoundingClientRect();
+  return r.bottom > -DRAW_NEAR && r.top < innerHeight + DRAW_NEAR;
+};
+const waiting = new Set();   // the answers whose drawing waits (drawSoon), until they are drawn, drawn again or gone
+// Drawn at once, all of them, and the answer being read stays where it is: one drawn above the view grows the page over it
+function drawNow(els) {
+  keepPlace(() => els.forEach((el) => { waiting.delete(el); drawLater?.unobserve(el); delete el.dataset.later; enhance(el); }));
+}
+// One still waiting that is not this page's to draw any more: drawn again as a new card, gone, or drawn meanwhile (newer, opened)
+const stale = (el) => !el.isConnected || el.dataset.later !== "1";
+const drawLater = typeof IntersectionObserver === "function" ? new IntersectionObserver((seen) => {
+  const due = [];
+  for (const e of seen) {
+    if (stale(e.target)) { waiting.delete(e.target); drawLater.unobserve(e.target); continue; }   // nothing left to draw here
+    if (e.isIntersecting) due.push(e.target);                                                    // near: drawn; far: it waits
+  }
+  if (due.length) drawNow(due);
+}, { rootMargin: `${DRAW_NEAR}px 0px` }) : null;
+// ...and drawn as the page moves, in the scroll's own frame before it is painted, where the observer's word comes after it: a
+// page held down by PageUp, or its scrollbar dragged, showed formulas as they were typed for a frame or two. Called by the
+// page's scroll handler once it has settled whether the view still follows the newest answers: drawn in the scroll's event,
+// a jump away from them still read as following, and the page was taken back down to the end
+function drawNear() {
+  if (!waiting.size) return;
+  const due = [];
+  for (const el of waiting) {
+    if (stale(el)) { waiting.delete(el); drawLater?.unobserve(el); continue; }
+    if (nearView(el)) due.push(el);
+  }
+  if (due.length) drawNow(due);
+}
+function drawSoon(it, el) {
+  const later = drawLater && olderThanOpen(it) && OPEN_KINDS.has(it.head?.type) && !nearView(el);
+  if (!later) { waiting.delete(el); delete el.dataset.later; enhance(el); return; }   // the newest three, a kind that folds, or near the view: now
+  el.dataset.later = "1";   // its words are there; what is drawn on them comes when it is near (drawLater, the scroll's event)
+  waiting.add(el);
+  drawLater.observe(el);
+}
+// Printed, every answer is drawn: one still waiting far from the view went to paper with its formulas as they were typed
+addEventListener("beforeprint", () => drawNow([...waiting].filter((el) => !stale(el))));
 function paintTurn(turn, final) {
   const el = document.querySelector(`[data-turn="${turn.id}"]`);
   // Nothing was written before it failed: there is no half answer to paint, only the error box.
@@ -4649,6 +4695,7 @@ window.addEventListener("scroll", () => schedule("scroll", () => {
   else if (!stick && !auto && down && nearBottom()) stick = true;    // came back down to the end
   if (stick) $("jump").hidden = true;
   updateView();
+  drawNear();   // what the move brought near, drawn before this frame is painted (after the following above is settled)
 }), { passive: true });
 function scrollsInside(el) {   // an inner box (the rail, the transcript) that can still scroll up takes the wheel itself
   for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
@@ -5258,13 +5305,26 @@ function exportMenu(open, back = false) {
   // Under the key, its right edge on the key's, inside the window; over it when there is no room under it
   m.style.left = "8px"; m.style.top = "8px";               // measured first where nothing squeezes it
   roomUnder(key, m.offsetHeight);                          // the key in the window with room under it, for the menu to hang from
+  exportPlace();
+  // Placed again once the page has settled: in the rail beside the answers, which stays in the window as the page scrolls, the
+  // key stood where the scroll had taken it while the menu was placed and went back with the rail a frame later, and the
+  // menu hung over it. Until then a scroll moving the key is that settling, not a reason to close it
+  exportSettling = true;
+  requestAnimationFrame(() => { exportSettling = false; if (!m.hidden) exportPlace(); });
+  m.querySelector(".item")?.focus({ preventScroll: true });   // the first choice, for the arrows and Enter
+}
+let exportSettling = false;   // the frame after the menu opened, while the rail may still bring its key back (exportMenu)
+// Under the key, or over it when there is no room under it and room over it inside the contents' card: over the card's top edge
+// it covered the card's own title, on a window too short for it either way
+function exportPlace() {
+  const m = $("export-menu"), key = $("hist-export");
   const b = key.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
-  const up = Math.round(b.bottom) + 6 + h > innerHeight - 8 && b.top - 6 - h >= 8;   // (whole pixels: as roomUnder)
+  const card = key.closest(".card")?.getBoundingClientRect(), top = Math.max(8, card ? card.top : 8);   // the highest it may reach
+  const up = Math.round(b.bottom) + 6 + h > innerHeight - 8 && b.top - 6 - h >= top;   // (whole pixels: as roomUnder)
   m.classList.toggle("up", up);
   m.style.top = `${Math.round(up ? b.top - 6 - h : b.bottom + 6)}px`;
   m.style.left = `${Math.round(Math.min(Math.max(8, b.right - w), innerWidth - 8 - w))}px`;
-  exportAt = exportWhere();
-  m.querySelector(".item")?.focus({ preventScroll: true });   // the first choice, for the arrows and Enter
+  exportAt = exportWhere();   // where the key stands now: a later move of it closes the menu
 }
 $("hist-export").addEventListener("click", () => {
   if (!$("export-menu").hidden) { exportMenu(false); return; }   // a second press closes it
@@ -5288,7 +5348,13 @@ $("export-menu").addEventListener("keydown", (e) => {
 // A press outside it, the window resized, or the key moved by a scroll: the menu would hang where nothing is
 addEventListener("pointerdown", (e) => { if (!$("export-menu").hidden && !e.target.closest("#export-menu, #hist-export")) exportMenu(false); }, true);
 addEventListener("resize", () => exportMenu(false));
-addEventListener("scroll", () => { if (!$("export-menu").hidden && exportWhere() !== exportAt) exportMenu(false); }, true);
+// Read in the frame after the scroll's event: the key in the right rail, which sticks as the page scrolls, still stands where it
+// was when the event comes, and only a frame later where the scroll took it. Read at once, the menu stayed open, hanging over
+// the Contents' rows
+addEventListener("scroll", () => {
+  if ($("export-menu").hidden) return;
+  requestAnimationFrame(() => { if (!$("export-menu").hidden && !exportSettling && exportWhere() !== exportAt) exportMenu(false); });
+}, true);
 // A search looks through everything kept, not only what is on the page
 let searchWait = 0;
 $("hist-q").addEventListener("input", (e) => {
@@ -6533,7 +6599,10 @@ function comboPlace() {
   const b = btn.getBoundingClientRect();
   const pane = btn.closest(".set-pane");
   const p = pane ? pane.getBoundingClientRect() : { top: 0, bottom: innerHeight };
-  const top = Math.max(8, p.top), bottom = Math.min(innerHeight - 8, p.bottom);
+  // a filter of the contents opens no higher than its card's top edge, over which it covered the card's title; where the room
+  // over and under its key are both short, it takes the larger and scrolls inside itself (max-height below)
+  const card = btn.dataset.proxy ? btn.closest(".card")?.getBoundingClientRect() : null;
+  const top = Math.max(8, p.top, card ? card.top : 8), bottom = Math.min(innerHeight - 8, p.bottom);
   list.style.minWidth = `${Math.round(b.width)}px`;
   list.style.maxHeight = `${Math.round(Math.max(120, Math.max(bottom - b.bottom, b.top - top) - 10))}px`;
   // A list that has to scroll ends half way down a row, which reads as more below. Cut where the room happened to end, the
@@ -6606,6 +6675,14 @@ function comboToggle(btn) {
   // inside their pane, which comboPlace keeps them to)
   if (btn.dataset.proxy) roomUnder(btn, list.offsetHeight);
   comboPlace();
+  // A filter of the contents, placed again once the page has settled, as Export's menu is (exportMenu): the rail's key went
+  // back a frame after the scroll that made room for it, and its list hung over it. A scroll until then is that settling,
+  // which closes nothing. A list in the settings' own pane makes no room by scrolling: a scroll moving it closes it at once
+  if (btn.dataset.proxy) {
+    comboOpen.settling = true;
+    const opened = comboOpen;
+    requestAnimationFrame(() => { if (comboOpen !== opened) return; opened.settling = false; comboPlace(); });
+  }
   const opts = [...list.querySelectorAll("li")];
   comboMove(Math.max(0, opts.findIndex((o) => o.getAttribute("aria-selected") === "true")));
 }
@@ -6718,7 +6795,13 @@ addEventListener("pointermove", (e) => {
 // last line, brings a new screenshot into view), and closing on those made the list unusable for as
 // long as the tool was working. So the control's own position is what is watched.
 addEventListener("scroll", () => {
-  if (comboOpen && comboWhere() !== comboOpen.where) comboClose(false);
+  if (!comboOpen) return;
+  const moved = () => comboOpen && !comboOpen.settling && comboWhere() !== comboOpen.where;
+  // a filter of the contents, in the right rail that sticks as the page scrolls, is read in the frame after the event, as
+  // Export's key is (above): read at once it still stood where it was, and its list stayed over the Contents' rows. A list
+  // in the settings' pane closes at once
+  if (comboOpen.btn.dataset.proxy) requestAnimationFrame(() => { if (moved()) comboClose(false); });
+  else if (moved()) comboClose(false);
 }, true);
 
 // ---------- controls ----------
@@ -6793,6 +6876,10 @@ function placeToast() {
     const page = $("thread")?.getBoundingClientRect();
     const full = !!page?.width && page.width <= 560 + 24 && w >= page.width - 24;
     if (full) { l = page.left; w = page.width; }
+    // ...and one centred on the window whose edge falls a few pixels from the cards' edge stands on it: 2.5 px inside it by
+    // chance (1100 px, a fault's band in the bar), it read as a notice set a little crooked over the card under it
+    else if (page?.width && Math.abs(l + w - page.right) <= 8) l = page.right - w;
+    else if (page?.width && Math.abs(l - page.left) <= 8) l = page.left;
     // and as wide as they are: its own width is its words', and words a little shorter left it 1 to 2 px inside them
     root.classList.toggle("toast-full", full);
     root.style.setProperty("--toast-l", `${Math.round(l)}px`);
@@ -6804,8 +6891,13 @@ function placeToast() {
   }
   root.classList.remove("toast-full");
   const room = rooms.find(fits) || rooms.reduce((a, b) => (b.r - b.l > a.r - a.l ? b : a));
-  root.style.setProperty("--toast-l", `${Math.round(room.l)}px`);
-  root.style.setProperty("--toast-r", `${Math.round(window.innerWidth - room.r)}px`);
+  // A room about as wide as the page's cards (the signals' own row over one column) takes their edges, as one under the bar
+  // does: the row stands 2 px inside the cards, and a notice that filled it stood 2 px inside the card under it
+  const page = $("thread")?.getBoundingClientRect();
+  const edges = !!page?.width && Math.abs(room.l - page.left) <= 8 && Math.abs(room.r - page.right) <= 8;
+  const l = edges ? page.left : room.l, r = edges ? page.right : room.r;
+  root.style.setProperty("--toast-l", `${Math.round(l)}px`);
+  root.style.setProperty("--toast-r", `${Math.round(window.innerWidth - r)}px`);
   root.style.setProperty("--toast-y", `${Math.round(room.y)}px`);
   root.style.setProperty("--toast-h", `${Math.round(room.h)}px`);
   root.classList.toggle("toast-over-signals", room.over);
