@@ -6,6 +6,39 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-01
+
+Fixes for speech in the desktop app and in the speech service, the speech service as the launcher and the chart start
+it, and the panel's older answers, flows, menus and notices.
+
+### Fixed
+
+- In the desktop app, and with `SIDENOTE_SPEECH_URL` empty, a Speech model replaced while no sound came stayed in memory
+  until sound came again: 2.0 GB where 1.2 GB.
+- A Speech model chosen while the server was starting, which then could not be had, left no speech at all until the
+  server started again: the saved model it goes back to is now loaded.
+- During a chart's upgrade or a rollback, a server and a speech service a release apart agree on a load: a 0.14.1 server's
+  start no longer finds the service without a model, and this server waits up to 30 minutes for a 0.14.1 service's load,
+  where it gave up after two minutes and the model was loaded there all the same.
+- A speech service that stops answering while the server loads its model there is said as down at once, and the
+  server's look at the service goes on while a model is loaded there again.
+- `./sidenote up` starts the speech service whenever the server asks it: with `SIDENOTE_AUDIO` or `SIDENOTE_TRANSCRIBER`
+  set empty in the shell over an off value in `.env`, and with a `.env` address built from its other values. A compose
+  file with no speech service no longer stops `up`.
+- `./sidenote status` points at `./sidenote logs speech` only for the speech service it starts, and at
+  `SIDENOTE_SPEECH_URL` for another.
+- The Helm chart makes no speech service while `server.env` turns speech off or points `SIDENOTE_SPEECH_URL` elsewhere:
+  its pod sat idle with its memory requested.
+- Older short answers, multiple choices and math results, open at any age since 0.14.3, draw their formulas, highlighting
+  and flows as they come near the view, their words there at once: two hundred of them, brought by a picked day or
+  **Load older answers**, took about 12 seconds to show, and now take under 3.
+- The last step of a flow drawn from code breaks a long name inside its box, where it ran past the card's edge on a phone.
+- The date and type lists and the **Export** menu beside the Contents key open under their key in the right rail too, where
+  they could open over it and the card's title, and close when the page is scrolled, where **Export** stayed open over the
+  Contents' rows.
+- A notice stands on the cards' edges where it nearly met them: a long one at a tablet's width, and a short one under the
+  bar beside a fault's band.
+
 ## [0.14.3] - 2026-11-26
 
 Fixes for the panel: an older short answer keeps its working under it, a flow's arrows stay with their steps on a phone,
@@ -46,7 +79,7 @@ model holds through a restart or a late start, the service gives its memory back
 - A model chosen in the panel is kept when the speech service starts again during its load, when the server's start was
   still waiting for a late service, and when another is chosen while it is set up. The server keeps the language it set.
 - A speech service that comes up after the server's two minutes of waiting, or a first download that failed, is asked
-  again, 15 seconds later and then every minute: speech stayed off until the server started again.
+  again, 15 seconds later, then 30, then every minute: speech stayed off until the server started again.
 - Changing the Speech model gives the speech service's memory back: twelve changes took it to its 5 GB limit, and it now
   stays at its two models' 1.2 GB. A model the one in use already holds, such as the live line's `small`, is shared.
 - The speech service says why a model did not load, where it said "faster-whisper missing" for every cause, and loads
@@ -1187,7 +1220,8 @@ Code answers come in a language you choose when nothing names one, Python by def
 
 The first public release: the app for Windows and Linux, the Docker setup, the Helm chart and the capture program.
 
-[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.14.3...HEAD
+[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.14.4...HEAD
+[0.14.4]: https://github.com/kanggu12/sidenote/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/kanggu12/sidenote/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/kanggu12/sidenote/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/kanggu12/sidenote/compare/v0.14.0...v0.14.1
