@@ -154,7 +154,8 @@ Everything but the cloud agent runs on your PC, or on your own server with Docke
 
 | Local model | GPU | Mac | Memory | Disk | Right of 56 |
 |:---|:---|:---|:---|:---|---:|
-| none: the agent answers | none | any | 8 GB | | |
+| none: the agent answers | none, or less than 8 GB | any | 8 GB | | |
+| `gemma4:e2b` | 8 GB | | 16 GB | 4.6 GB | 24 |
 | `gemma4:e4b` | 10 GB or more | 16 to 24 GB | 16 GB | 6.6 GB | 34 |
 | `gemma4:26b` (recommended) | 24 GB, such as an RTX 4090 | 32 GB or more | 32 GB | 18 GB | 51 |
 

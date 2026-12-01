@@ -341,11 +341,24 @@ Start Sidenote, stop it, and lend the GPU to other work.
 | Open the panel | the tray icon (on macOS, **Open the panel** in its menu), or open the app again | `./sidenote open` |
 | See what runs | the panel's cards | `./sidenote status` |
 | Stop | **Quit Sidenote** in the icon's menu (on the panel's **Capture connection** where the icon has no menu) | `./sidenote down` |
-| Update | the newest release's zip, when the panel says one is out | `git pull && ./sidenote up` |
+| Update | quit it, then put the newest release's folder in place of the old one (below), when the panel says one is out | `git pull && ./sidenote up` |
 | Read the logs | `logs` in the data folder: `%LOCALAPPDATA%\Sidenote`, `~/Library/Application Support/Sidenote` or `~/.local/share/sidenote` | `./sidenote logs` |
 
 With the app, start it (`Sidenote.exe`, **Sidenote** in Applications, or the Linux `Sidenote`) and quit it from its icon
 in the tray or the menu bar; the rest of this section is the Docker setup.
+
+**Updating the app.** Quit Sidenote from its icon first: a running app keeps its files in use, and unpacking over it leaves
+a folder half old and half new. Delete the old `Sidenote` folder (`Sidenote.app` on a Mac) and unpack the new one in its
+place; the answers, the settings and the speech models stay in the data folder, and the local models in Ollama. On a Mac,
+Screen Recording was given to the build you had: after an update, remove Sidenote from **Screen & System Audio Recording**
+(**Screen Recording** on macOS 14) with **−**, open Sidenote, allow it again, then quit Sidenote from its menu bar icon and
+open it again.
+
+**Removing the app.** Quit it and delete its folder (or `Sidenote.app`), then the data folder (`%LOCALAPPDATA%\Sidenote`,
+`~/Library/Application Support/Sidenote` or `~/.local/share/sidenote`), which holds the answers, the settings, the logs and
+the speech models, about 2.1 GB. The local models it downloaded stay in Ollama, a few GB each: `ollama list` shows them, and
+`ollama rm gemma4:26b sidenote-gemma4:26b` (the size it took) removes them. The capture program alone: delete its folder,
+or, for the wheel, the virtual environment it was installed into (`~/.sidenote-capture`).
 
 ```bash
 ./sidenote up        # start the server; when it is running, rebuild only what changed and show the status
@@ -825,6 +838,7 @@ the one the contents' ribbon marks, whose screen the right column shows.
 | `r` | **Reanalyze** |
 | `p` | **Pause**, or **Continue** while paused |
 | `/` | the contents' search, **Find an answer** |
+| `q` | the question box, to ask about the current answer |
 | `h` | with **Practice** on, the current answer's next hint |
 | `a` | with **Practice** on, the current answer's whole answer |
 | `z` | **Undo** of a delete, while its notice shows |
@@ -1456,6 +1470,7 @@ explained where they are read: the change thresholds and the like in `server/con
 |:---|:---:|:---|
 | `SIDENOTE_LOCAL_MODEL` | `auto` | The local model: `auto` picks the largest measured model the local server has that fits the GPU's memory (server/models.py), or names one (pulled with `./sidenote llm pull`; also chosen in the panel) |
 | `SIDENOTE_LOCAL_URL` | `http://llm:11434/v1` (the `llm` container) | The local model's server: Ollama, or any OpenAI-compatible server that takes images (LM Studio, llama.cpp's server, vLLM), as an address ending in `/v1` (the server asks `/chat/completions` and `/models` under it). With another server `./sidenote up` starts no `llm` container. The app uses `http://127.0.0.1:11434/v1` |
+| `SIDENOTE_LOCAL_BACKEND` | `auto` | What the local model's server is: `ollama`, `openai` (another OpenAI-compatible server, which can only answer: the panel does not load or unload its model), or `auto` (asks the server once) |
 | `SIDENOTE_LOCAL_VRAM_GB` | (read from the GPU) | The GPU memory `auto` sizes the model by, when it cannot be read |
 | `SIDENOTE_LOCAL_PULL` | `0` (`1` in the app) | `1`: the local model's card offers to download a missing model through Ollama (the app; in Docker the model container has no internet, and `./sidenote llm pull` fetches it) |
 | `SIDENOTE_LOCAL_THINK` | `auto` | When the local model thinks before answering: `auto` (multiple choice, math, code and whatever the first pass says needs reasoning), `always`, `never` |
@@ -1472,6 +1487,7 @@ explained where they are read: the change thresholds and the like in `server/con
 | `SIDENOTE_FAST` | `0` | `1`: the local model answers without thinking (faster, but multiple choice with a trap option and hidden calculation go wrong more often), and the CLI agent answers at low effort, Claude Code on the newest Sonnet (measured with Claude Code: the first token in about 0.6 seconds and the whole answer in about 3 seconds on a standard coding problem, about half of its default). `SIDENOTE_AGENT_MODEL` and `SIDENOTE_AGENT_EFFORT` still win |
 | `SIDENOTE_AGENT` | `claude-code` | The cloud agent: `claude-code` (the Claude Code CLI with this PC's login), `codex` (the Codex CLI with this PC's login), `anthropic-api` (`ANTHROPIC_API_KEY`) or `off` (no agent: the local model answers everything). Any case is read the same, and an unknown value runs as `claude-code`. `SIDENOTE_CLAUDE`, its earlier name, is read when this is not set (its `cli` and `api` mean `claude-code` and `anthropic-api`); with neither set, `SIDENOTE_ANALYZER=api` means `anthropic-api` |
 | `SIDENOTE_AGENT_MODEL` | (the agent's own default) | The model the CLI agent starts with: for Claude Code a family (`opus`, `sonnet`, `haiku`: the newest release of each) or a version that pins it (`claude-opus-5-5`), for Codex a model name. **Agent model** in the panel starts from it. `SIDENOTE_CLAUDE_MODEL`, its earlier name, is read when this is not set |
+| `SIDENOTE_MAX_TOKENS` | `8000` | The most an answer may be, in tokens |
 | `SIDENOTE_AGENT_EFFORT` | (the agent's own default) | How hard the CLI agent is told to think: `low`, `medium`, `high`, `xhigh` or `max` for Claude Code, `low` to `high` for Codex. Lower is faster. **Thinking effort** in the panel starts from it. `SIDENOTE_CLAUDE_EFFORT`, its earlier name, is read when this is not set |
 | `SIDENOTE_MODEL` | `opus` | The Anthropic API agent's model when the panel chooses none: a family (`opus`, `sonnet`, `haiku`) is the newest model of that family the API lists, by release date, and a full name (`claude-opus-5-5`) pins it |
 | `SIDENOTE_EFFORT` | `medium` | The Anthropic API agent's effort when the panel chooses none, `low` to `max` |
@@ -1488,6 +1504,8 @@ explained where they are read: the change thresholds and the like in `server/con
 | `SIDENOTE_UTTER_MIN` | `0.8` | Shorter than this and the sound was a blip, not speech: it is never transcribed (the speech model writes a sentence anyway) |
 | `SIDENOTE_SPEECH_GROUP_TRIES` | `3` | Analyses one unbroken run of speech may start. What is still being read is solved whole once the speaker stops |
 | `SIDENOTE_REGION_THRESHOLD` | `0.25` | This much change inside the problem region counts as a new screen |
+| `SIDENOTE_CHANGE_THRESHOLD` | `0.5` | This much change across the screen counts as a new problem |
+| `SIDENOTE_DRIVEN_THRESHOLD` | `0.08` | This much change outside what keeps moving counts as the screen being worked on, and the analysis waits for it to rest |
 | `SIDENOTE_SUPERSEDE_LIMIT` | `2` | How many times in a row an analysis in progress gives way to a new screen |
 | `SIDENOTE_SUPERSEDE_KEEP_SEC` | `20` | An analysis that has run this long (seconds) is in its long pass: a new screen no longer stops it, and is looked at after it (section 5) |
 | `SIDENOTE_MIN_INTERVAL` | `1.5` | Minimum interval between analyses (seconds) |
@@ -1502,11 +1520,13 @@ explained where they are read: the change thresholds and the like in `server/con
 | `SIDENOTE_LOCAL_FAST_TIMEOUT` | `45` | Time limit for the first pass, which mostly only says what kind of problem is on screen; running out of it counts as a busy GPU, except for a pass still writing its answer when the agent cannot take the problem, which goes on to its end ([note 135](DECISIONS.md#note-135)) |
 | `SIDENOTE_LOCAL_FIRST_TOKEN_SEC` | `6` | When the agent could take the screen, the first pass's first token must come within this; nothing by then counts as a busy GPU and the screen goes to the agent at once |
 | `SIDENOTE_LOCAL_COLD_FIRST_TOKEN_SEC` | `45` | The same limit for a model that has not answered since it was loaded, whose prompt cache is still empty |
+| `SIDENOTE_LOCAL_THINK_FIRST_TOKEN_SEC` | `30` | When the agent could take the problem, the thinking pass's first token (thinking counts) must come within this, or the problem goes to the agent |
 | `SIDENOTE_LOCAL_STUCK_SEC` | `60` | A local request with no token for this long, while nothing else is answered either, is checked with a one-token request; a model server that answers that one with nothing is taken off the GPU, and Ollama starts it again and answers the waiting request |
 | `SIDENOTE_LOCAL_PROBE_SEC` | `20` | How long that one-token request may take before the model server counts as stuck |
 | `SIDENOTE_LOCAL_SLOW_RATIO` | `1.5` | A problem that needs reasoning goes to the agent whatever its type when the local model takes this many times as long as the agent to start its answer (0 turns it off) |
 | `SIDENOTE_CONTINUE_WINDOW_SEC` | `600` | A problem joined by scrolling within this many seconds of its answer fills that answer out under the same card instead of being solved again (0 turns it off) |
 | `SIDENOTE_CLI_TIMEOUT` | `120` | How long a CLI agent's answer may go quiet before the turn is ended (seconds) |
+| `SIDENOTE_CLI_SESSION` | `true` | Claude Code stays running between answers, which starts each one sooner (started again after `SIDENOTE_CLI_SESSION_TURNS` of them) |
 | `SIDENOTE_RUNNER_URL` | (set automatically in the container) | Code runner address. Empty turns the **Run** feature off (the button disappears from the panel) |
 | `SIDENOTE_SPEECH_URL` | (set automatically in the container: `http://speech:8779`) | The speech service the server sends the sound to, the `speech` container that writes down what is said. Empty runs the speech model inside the server's container, as the desktop app runs it in its own, and `./sidenote up` then starts no `speech` container |
 | `SIDENOTE_RUNNER_TIMEOUT` | `10` | Time limit for one code run (seconds) |
@@ -1528,6 +1548,7 @@ explained where they are read: the change thresholds and the like in `server/con
 | `SIDENOTE_CLI_TURN_BUDGET` | `300` | Seconds one turn of a CLI agent may take in all, however much it is still writing |
 | `SIDENOTE_CLI_SESSION_TURNS` | `8` | Problems one `claude -p` process answers before a fresh one starts (Claude Code) |
 | `SIDENOTE_GATE` | `signature` | How a changed screen is noticed: `signature` (pixels), `ocr`, `hybrid`, `auto` |
+| `SIDENOTE_TEXT_THRESHOLD` | `0.15` | With `ocr`, `hybrid` or `auto`: the part of the read text that must differ for a new screen |
 | `SIDENOTE_CROP` | `off` | Trimming the screen before the models see it: `off`, `auto` (margins), `aggressive` (the dominant block) |
 | `SIDENOTE_CROP_SNAP` | `ink` | Growing the model's problem box out to the piece of writing it landed in, before the crop is cut: `ink` (walk the ink out to the gutters around it), `detector` (and ask the text detector, which needs `server/requirements-ocr.txt` installed into the image), `off` |
 | `SIDENOTE_MAX_IMAGE_WIDTH` | `1600` | The screen is scaled down to this width before it goes to a model |
@@ -1583,13 +1604,13 @@ the app did, and `server-console.log` why the server stopped (section 11 lists t
 | Windows says it protected your PC, or warns about an unknown publisher | The app is not code-signed yet: choose **More info**, then **Run anyway** |
 | `Sidenote.exe` does not start, or says files are missing | Extract the zip first (right-click it, **Extract All**), then run `Sidenote.exe` from the `Sidenote` folder inside |
 | macOS says Sidenote was not opened, or cannot be checked for malicious software | The app is not signed by a publisher yet: in **System Settings**, **Privacy & Security**, choose **Open Anyway** |
-| On a Mac the panel's screen shows only the desktop picture, or no window is skipped | Screen Recording is off for Sidenote: turn it on in **System Settings**, **Privacy & Security**, **Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit Sidenote from its menu bar icon and open it again |
+| On a Mac the panel's screen shows only the desktop picture, or no window is skipped | Screen Recording is off for Sidenote: turn it on in **System Settings**, **Privacy & Security**, **Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit Sidenote from its menu bar icon and open it again. After an update it can look on and still be off: remove Sidenote from that list with **−**, open it, and allow it again |
 | On a Mac nothing is heard | The capture program hears the speaker sound through a loopback input: install BlackHole and choose a Multi-Output Device of your speakers and BlackHole as the output (section 3). Allow **Microphone** for Sidenote in **Privacy & Security** if you turned it down. `capture.log` names the input it listens to |
 | Nothing appears after starting it | The first start can take a minute or two. If no panel opens after that, open `http://127.0.0.1:8777` yourself; if nothing answers there, read `app.log` and `server-console.log` |
 | A message box says the server did not start | The message box shows the end of `server-console.log`, which says why. Start Sidenote again; if it happens again, open an issue with the logs |
 | A message box says another program is using the port | Close that program, or start the app on another port: `Sidenote.exe --port 8778` |
 | The Linux app stops with "version 'GLIBC_2.38' not found" | Sidenote 0.1.0 needs Ubuntu 24.04 or newer. Download the newest release, which also runs on Ubuntu 22.04 and Debian 12 |
-| No icon in the notification area | On Windows 11, look under the **^** by the clock. On macOS it is in the menu bar, which may hide it behind the notch when the bar is full. On Linux, the icon needs a desktop that shows tray icons (an AppIndicator or the X11 tray); without one, quit with Ctrl+C in the terminal. `capture.log` says why there is no icon |
+| No icon in the notification area | On Windows 11, look under the **^** by the clock. On macOS it is in the menu bar, which may hide it behind the notch when the bar is full. On Linux, the icon needs a desktop that shows tray icons (an AppIndicator or the X11 tray); without one, quit from **Quit Sidenote** on the panel's **Capture connection** (Ctrl+C when it was started from a terminal). `capture.log` says why there is no icon |
 | The panel says "Ollama does not answer" | Install Ollama, or start it: Sidenote finds it within 20 seconds. To use the agent alone, turn **Local model** off in **Solver settings** |
 | The panel says "No local model yet" | Press **Download** in the band, or on the **Local model** card |
 | The **Agent** card says **Optional** | No Claude Code or Codex was found. Install one and sign in once in a terminal; if Sidenote was running while you installed it, quit Sidenote and start it again |
@@ -2137,6 +2158,7 @@ and the tray menu speaks Korean with `SIDENOTE_LANG=ko`. The agent is **Agent** 
 | 한도로 쉼 | Resting at its limit | the agent's card |
 | 다시 보냄 | Sends again | the agent's card |
 | 답 찾기 | Find an answer | **Contents**, the search box |
+| 질문하기 | Ask a question | the list of keys: `q`, the question box |
 | 별표 | Starred | **Contents**, the day list: the starred answers of every day |
 | 삭제 | Delete | an answer's head: the bin at its end |
 | 화면에서 지우기 | Remove from the page | an error's or a stopped answer's head: the bin's tooltip |
