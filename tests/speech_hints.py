@@ -478,6 +478,54 @@ async def model_choice():
     check("auto with no model that loads: said as failed, not as loading for good",
           APP.state.speech_failed is True and said == [{"state": "failed", "remote": False}], said)
     APP.state.speech_failed = False
+    # The start gives way in the speech service to a choice made while it waited (Superseded), and that choice cannot be
+    # had: the setting goes back to the saved model, which is then loaded as the start loads it. Nothing loaded it: no
+    # speech, the Sound card "loading" for good, until the server started again
+    SETTINGS.values["whisper_model"] = "medium"
+    APP.state.transcriber, APP.state.transcribe_worker = tr.NullTranscriber(), None
+    tried.clear()
+
+    def given_way(cfg, model="", *a, **k):
+        tried.append(model)
+        if k.get("defer") and len(tried) == 1:
+            SETTINGS.values["whisper_model"] = "broken"   # the panel's choice, asked for in the service meanwhile
+            raise tr.Superseded("a model chosen meanwhile was asked for there")
+        if model == "broken":
+            raise RuntimeError("no such model on the model's site")
+        return Stand(model)
+    A.make_transcriber = given_way
+    APP.state.speech_task = asyncio.create_task(A.load_speech(APP))
+    await APP.state.speech_task
+    await A.change_speech_model(APP, "medium", "broken")
+    if APP.state.speech_task is not None and not APP.state.speech_task.done():
+        await APP.state.speech_task
+    check("a choice the start gave way to that cannot be had: the saved model it goes back to is loaded",
+          model_in_use() == "medium" and SETTINGS.get("whisper_model") == "medium" and tried == ["medium", "broken", "medium"],
+          (model_in_use(), SETTINGS.get("whisper_model"), tried))
+    await asyncio.gather(*(t for t in (APP.state.transcribe_worker,) if t is not None), return_exceptions=True)
+    # ...but a client in use whose speech service is down for now has its model, and its own look brings it back: a choice
+    # that fails meanwhile starts nothing again. Started, the start failed too, said so a second time and kept asking
+    class Unreached(Stand):
+        available = False   # the service did not answer the last look (RemoteTranscriber.available follows it)
+
+        def __init__(self, model):
+            super().__init__(model)
+            self.model_name = model
+    gone = Unreached("small")
+    APP.state.transcriber, SETTINGS.values["whisper_model"] = gone, "medium"
+    finished = asyncio.create_task(asyncio.sleep(0))
+    await finished
+    APP.state.speech_task = finished
+    BROADCAST.clear()
+
+    def down(cfg, model="", *a, **k):
+        raise tr.ServiceDown("the speech service does not answer")
+    A.make_transcriber = down
+    await A.change_speech_model(APP, "small", "medium")
+    told = [m for m in BROADCAST if m.get("type") == "notice" and m.get("level") == "bad"]
+    check("a choice that fails while the speech service is down starts nothing again: the client in use keeps its model",
+          APP.state.speech_task is finished and APP.state.transcriber is gone and len(told) == 1, (APP.state.speech_task, told))
+    APP.state.speech_task = None
     A.make_transcriber = real_make
     A.transcription_worker = worker
     A.CONFIG.transcriber, A.CONFIG.audio_enabled = was_tr, was_audio
@@ -516,6 +564,44 @@ async def worker_follows_the_model():
         await asyncio.sleep(0.22)
     check("the next pass writes with the new model, and the old one is asked no more", second.asked > 0 and first.asked == n, [first.asked, second.asked])
     check("...without starting over", not task.done())
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    A.CONFIG.transcribe_interval = was
+
+
+async def worker_lets_go_of_a_replaced_model():
+    """A model the panel replaced is not held by the speech loop while no new sound comes (the capture's sound off, a quiet
+    room): held until sound came again, it stayed in memory past the moment its memory was given back, 0.8 GB in the
+    desktop app."""
+    print("[the loop lets go of a replaced model]")
+    import gc
+    import weakref
+
+    class Ear(Stand):
+        def speech_segments(self, tail, sr):
+            return [(0, 16000)]   # somebody speaks: the live line is written with this model
+
+        def transcribe(self, pcm, sr):
+            return ""
+    old = Ear("small")
+    A.STATE.__init__()
+    A.STATE.audio_sr = 16000
+    app = types.SimpleNamespace(state=types.SimpleNamespace(transcriber=old))
+    was = A.CONFIG.transcribe_interval
+    A.CONFIG.transcribe_interval = 0.2
+    task = asyncio.create_task(A.transcription_worker(app))
+    for _ in range(3):   # sound arrives: passes that write the live line
+        A.STATE.push_audio(b"\0\0" * 3200, 16000)
+        await asyncio.sleep(0.22)
+    gone = weakref.ref(old)
+    app.state.transcriber, old = Ear("medium"), None   # replaced, and no new sound from here on (the buffer stays)
+    await asyncio.sleep(0.7)   # passes with nothing new to write
+    gc.collect()
+    held = [type(r).__name__ for r in gc.get_referrers(gone())] if gone() is not None else []
+    check("a replaced model is not held by the loop while no new sound comes", gone() is None, held)
     task.cancel()
     try:
         await task
@@ -924,6 +1010,7 @@ async def main():
     await settings_act_at_once()
     await model_choice()
     await worker_follows_the_model()
+    await worker_lets_go_of_a_replaced_model()
     await what_the_engines_are_told()
 
 

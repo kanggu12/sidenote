@@ -24,7 +24,9 @@ room's speech.
                                      place of one not loaded yet. "restore": a client's model back in a service found
                                      without one, taken only while none is in use, loading or asked for. "defer": the
                                      server's start, taken only while no other model is loading or asked for. Both
-                                     otherwise answer the health as it is. Every answer says the model asked (`asked`)
+                                     otherwise answer the health as it is. Every answer says the model asked (`asked`).
+                                     A server of 0.14.1 asks with the model alone, and is answered as that release's
+                                     service answered: once the load is settled, 500 when it failed, 409 for a later one
     POST /segments?sr=16000          the speech spans of 16-bit mono PCM in the body: {"spans": [[start, end], ...]}
     POST /transcribe?sr=16000&live=0 the words of 16-bit mono PCM in the body: {"text", "last_language", "language"}
     PUT  /language    {"value"}      "auto", "ko" or "en"; a new choice starts the session's vote over
@@ -37,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -64,6 +67,7 @@ _STATE: dict = {"tr": NullTranscriber(), "wanted": "", "loading": "", "error": "
 # several requests waiting on each other's loads took locks that were hard to follow
 _WAKE = threading.Event()
 MAX_BODY = 16000 * 2 * 60   # a minute of 16 kHz 16-bit sound: the server sends a sentence, or the live line's window
+SETTLE_WAIT = 1800.0        # how long a server of 0.14.1 is answered for its load at most: as long as its own wait (_settled)
 
 
 def _model():
@@ -124,6 +128,10 @@ def load(body: dict):
         log.warning("refused to load a model this service does not offer (%s)", name[:60])
         raise HTTPException(400, "not a speech model this service offers")
     model = name or CONFIG.whisper_model
+    # A server of the release before (0.14.1) asks with the model alone, and reads any answer as the load done: it is
+    # answered as it was, once the load is settled (_settled). Answered at once, its start said the service had no model
+    # and its panel named the model in use as the one it chose
+    waits = "defer" not in body
     with _STATE_LOCK:
         tr = _STATE["tr"]
         inuse = bool(getattr(tr, "available", False))
@@ -145,7 +153,27 @@ def load(body: dict):
             _STATE["failed"] = _STATE["error"] = ""
         state = {**_status_now(), "asked": model}
     _WAKE.set()
+    if waits:
+        return _settled(model)
     return JSONResponse(state, status_code=202)
+
+
+def _settled(model: str) -> dict:
+    """The answer a server of 0.14.1 waits for in its request: the health once `model` is in use, 500 with the reason when
+    it did not load, 409 when a later model was asked for meanwhile (as that release's service answered), and 504 past
+    SETTLE_WAIT: a load that never settles held a thread of the service's for good, and the client's next ask another."""
+    until = time.monotonic() + SETTLE_WAIT
+    while time.monotonic() < until:
+        with _STATE_LOCK:
+            tr = _STATE["tr"]
+            if getattr(tr, "available", False) and getattr(tr, "model_name", "") == model and _STATE["loading"] != model:
+                return _status_now()
+            if _STATE["failed"] == model:
+                raise HTTPException(500, _STATE["error"] or f"{model} did not load")
+            if _STATE["wanted"] != model:
+                raise HTTPException(409, "a later model was asked for")
+        time.sleep(0.2)   # the loader's own pace: a load takes seconds, a first download minutes
+    raise HTTPException(504, f"{model} did not load in {SETTLE_WAIT / 60:.0f} minutes")
 
 
 def _loader() -> None:

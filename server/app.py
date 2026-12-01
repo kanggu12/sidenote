@@ -1857,6 +1857,37 @@ async def _voice_pass(transcriber, tracker: UtteranceTracker, loop, fresh: bool)
         log.info("voice problem queued (the speaker paused)")
 
 
+async def _live_pass(transcriber, loop) -> None:
+    """The live line written from the last transcript_window_sec of sound, for the panel's bar. A function of its own so that
+    nothing it reads the sound with outlives the pass: its reader, left in the loop's frame, held a model the panel had
+    replaced for as long as no new sound came (transcription_worker)."""
+    epoch = STATE.speech_epoch
+    window = STATE.window_pcm()
+    # Writing the live window down is what this loop spends itself on, and on a room
+    # where nobody is speaking it spends it for nothing: transcript_window_sec of
+    # silence costs 2.30 s of CPU every transcribe_interval and comes back "" (measured
+    # with `small`, int8, four threads). The VAD answers "is anyone speaking"
+    # over the same audio in 0.016 s, which is 140 times less, so it decides whether
+    # there is anything to write down. The server held 1.5 cores for as long as it was
+    # left running, on a locked screen, which is also the CPU the capture program was
+    # losing its sound to.
+    heard = True
+    if hasattr(transcriber, "speech_segments"):
+        heard = bool(await loop.run_in_executor(None, transcriber.speech_segments,
+                                                window, STATE.audio_sr))
+    # What only shows on the panel may not hold up the utterances beside it in this loop (transcribe_live)
+    read = getattr(transcriber, "transcribe_live", transcriber.transcribe)
+    text = (await loop.run_in_executor(None, read, window, STATE.audio_sr)) if heard else ""
+    # Silence clears it too: a sentence heard minutes ago must not ride along with
+    # every later screen analysis as "recent audio".
+    if STATE.speech_epoch == epoch and text != STATE.transcript:
+        STATE.transcript = text
+        STATE.transcript_ts = time.time()
+        await broadcast({"type": "transcript", "text": text,
+                         "lang": getattr(transcriber, "last_language", ""),
+                         "waiting": STATE.voice_waiting, "pending": STATE.voice_pending})
+
+
 async def transcription_worker(app: FastAPI) -> None:
     """Background speech loop, every transcribe_interval s (skipped while paused):
     - live: transcribe the last transcript_window_sec for the panel bar, so analysis
@@ -1872,8 +1903,9 @@ async def transcription_worker(app: FastAPI) -> None:
              CONFIG.transcribe_interval, "on" if SETTINGS.on("voice_auto") else "off")
     pass_time = 0.0
     while True:
-        # Not held while waiting: a model the panel replaced stayed in memory as long as no sound came (paused, or quiet),
-        # past the moment its memory was given back (change_speech_model), 0.8 GB in the desktop app
+        # Not held while waiting, here or by the passes below, which hold it only while they run (_voice_pass, _live_pass):
+        # a model the panel replaced stayed in memory as long as no sound came (paused, or quiet), past the moment its
+        # memory was given back (change_speech_model), 0.8 GB in the desktop app
         transcriber = None
         # Fixed cadence: a pass that took t seconds shortens the next wait by t.
         await asyncio.sleep(max(0.2, CONFIG.transcribe_interval - pass_time))
@@ -1903,31 +1935,7 @@ async def transcription_worker(app: FastAPI) -> None:
                     tracker_epoch = STATE.speech_epoch
                 await _voice_pass(transcriber, tracker, loop, fresh)
             if fresh:
-                epoch = STATE.speech_epoch
-                window = STATE.window_pcm()
-                # Writing the live window down is what this loop spends itself on, and on a room
-                # where nobody is speaking it spends it for nothing: transcript_window_sec of
-                # silence costs 2.30 s of CPU every transcribe_interval and comes back "" (measured
-                # with `small`, int8, four threads). The VAD answers "is anyone speaking"
-                # over the same audio in 0.016 s, which is 140 times less, so it decides whether
-                # there is anything to write down. The server held 1.5 cores for as long as it was
-                # left running, on a locked screen, which is also the CPU the capture program was
-                # losing its sound to.
-                heard = True
-                if hasattr(transcriber, "speech_segments"):
-                    heard = bool(await loop.run_in_executor(None, transcriber.speech_segments,
-                                                            window, STATE.audio_sr))
-                # What only shows on the panel may not hold up the utterances beside it in this loop (transcribe_live)
-                read = getattr(transcriber, "transcribe_live", transcriber.transcribe)
-                text = (await loop.run_in_executor(None, read, window, STATE.audio_sr)) if heard else ""
-                # Silence clears it too: a sentence heard minutes ago must not ride along with
-                # every later screen analysis as "recent audio".
-                if STATE.speech_epoch == epoch and text != STATE.transcript:
-                    STATE.transcript = text
-                    STATE.transcript_ts = time.time()
-                    await broadcast({"type": "transcript", "text": text,
-                                     "lang": getattr(transcriber, "last_language", ""),
-                                     "waiting": STATE.voice_waiting, "pending": STATE.voice_pending})
+                await _live_pass(transcriber, loop)
         except Exception as exc:
             log.warning("speech pass failed: %s", exc)
         finally:
@@ -2893,6 +2901,12 @@ async def change_speech_model(app: FastAPI, old: str, model: str) -> None:
         SETTINGS.set("whisper_model", old)
         await broadcast({"type": "settings", "values": {"whisper_model": old}})
         await notice(t("The speech model {model} did not load: {old} stays", model=model, old=old), "bad")
+        # No model at all: the server's start gave way to this choice in the speech service (Superseded), and it failed.
+        # The model it goes back to is loaded as the start loads it; speech had stayed off until the server started again.
+        # A client in use whose service is down for now has its model, and its own look brings it back: no second start
+        start = getattr(app.state, "speech_task", None)
+        if not getattr(app.state.transcriber, "model_name", "") and (start is None or start.done()):
+            app.state.speech_task = asyncio.create_task(load_speech(app))
         return
     await asyncio.to_thread(ready_speech, tr)   # its language and terms, over HTTP for the speech service
     if SETTINGS.get("whisper_model") != model:

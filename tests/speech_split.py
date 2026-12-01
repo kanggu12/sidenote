@@ -122,6 +122,13 @@ def serve(port: int):
     return server, thread
 
 
+def looked_load(client) -> None:
+    """The load again a look started (RemoteTranscriber.probe runs it in a thread of its own), waited for."""
+    thread = getattr(client, "_reloading", None)
+    if thread is not None:
+        thread.join(10)
+
+
 def main() -> int:
     port = free_port()
     server, thread = serve(port)
@@ -204,6 +211,7 @@ def main() -> int:
     later.language = "ko"
     made_before = len(MADE)
     later.probe()
+    looked_load(later)
     check("a look that finds another model there loads the server's again, with its language",
           MADE[made_before:] == ["medium"] and S._STATE["tr"].model_name == "medium" and S._STATE["tr"].language == "ko"
           and later.language == "ko", (MADE[made_before:], S._STATE["tr"].model_name))
@@ -215,6 +223,11 @@ def main() -> int:
     gone_quiet = (later.speech_segments(PCM, 16000), later.probe())
     check("a client being replaced loads nothing again, from a call or a look", MADE[made_before:] == [] and gone_quiet[0] == [],
           MADE[made_before:])
+    # ...nor from a look's load again already on its way (its thread asks a moment after the look): asked then, it took the
+    # place of the model chosen in the panel
+    later._next_restore = later._next_reload = 0.0
+    later._reload_model(restore=False)
+    check("...nor from a load again already on its way when it was replaced", MADE[made_before:] == [], MADE[made_before:])
     later.retired = False
     later._next_restore = 0.0                                # the wait after the choice above, two seconds, over
     later.speech_segments(PCM, 16000)                        # its model back, for what follows
@@ -249,6 +262,53 @@ def main() -> int:
           (MADE[made_before:], S._STATE["wanted"]))
     later._next_restore = 0.0
     later._reload_model(restore=False)                       # the server's own model back in use, for what follows
+    # a server of the release before (0.14.1) asks with the model alone and reads any answer as the load done: answered
+    # once the load is settled, as that release's service answered. Answered at once (202), its start said the service had
+    # no model, and its panel named the model in use as the one it chose
+    began = time.monotonic()
+    old_ask = httpx2.post(f"{url}/load", json={"model": "slow"}, trust_env=False, timeout=30)
+    waited = time.monotonic() - began
+    check("a server of the release before is answered once its model is in use, as that release's service answered",
+          old_ask.status_code == 200 and old_ask.json().get("model") == "slow" and waited >= 0.9,
+          (old_ask.status_code, old_ask.text[:120], round(waited, 2)))
+    old_bad = httpx2.post(f"{url}/load", json={"model": "broken"}, trust_env=False, timeout=30)
+    check("...with the reason when its model cannot be had", old_bad.status_code == 500 and "no such model" in old_bad.text,
+          (old_bad.status_code, old_bad.text[:120]))
+    later._reload_model(restore=False)                       # medium in use again
+    got = {}
+    asking = threading.Thread(target=lambda: got.update(r=httpx2.post(f"{url}/load", json={"model": "slow"}, trust_env=False, timeout=30)))
+    asking.start()
+    time.sleep(0.3)                                          # "slow" loads for it
+    later._reload_model(restore=False)                       # a later ask, for the model in use
+    asking.join(10)
+    check("...and with 409 when a later model was asked for while it loaded", got.get("r") is not None
+          and got["r"].status_code == 409 and S._STATE["tr"].model_name == "medium",
+          (getattr(got.get("r"), "status_code", None), S._STATE["tr"].model_name))
+    # ...and with 504 past its time: a load that never settled held one of the service's threads for good
+    was_settle = getattr(S, "SETTLE_WAIT", None)
+    S.SETTLE_WAIT = 0.3
+    timed = httpx2.post(f"{url}/load", json={"model": "slow"}, trust_env=False, timeout=30)
+    if was_settle is not None:
+        S.SETTLE_WAIT = was_settle
+    check("...and with 504 when its load does not settle in its time", timed.status_code == 504, (timed.status_code, timed.text[:100]))
+    for _ in range(50):                                      # "slow" goes on loading there: settled before what follows
+        if getattr(S._STATE["tr"], "model_name", "") == "slow" and not S._STATE["loading"]:
+            break
+        time.sleep(0.1)
+    # A look that finds the service without a model (it started again) gives it this client's back in a thread of its own:
+    # the look (speech_watch) goes on telling the panels what speech is, where it waited for the whole load
+    slowc = tr.RemoteTranscriber(url, "slow")
+    S._STATE.update(tr=tr.NullTranscriber(), wanted="")
+    began = time.monotonic()
+    slowc.probe()
+    looked = time.monotonic() - began
+    reload_thread = getattr(slowc, "_reloading", None)
+    if reload_thread is not None:
+        reload_thread.join(10)
+    check("a look that gives a service its model back does not wait for the load", looked < 0.5
+          and S._STATE["tr"].model_name == "slow", (round(looked, 2), getattr(S._STATE["tr"], "model_name", None)))
+    later._next_restore = later._next_reload = 0.0
+    later._reload_model(restore=False)                       # medium in use again, for what follows
     # only the models the panel offers, and the environment's: any name or path was fetched and loaded
     odd = httpx2.post(f"{url}/load", json={"model": "Systran/faster-whisper-tiny"}, trust_env=False)
     long_name = "x" * 5000
@@ -281,6 +341,7 @@ def main() -> int:
     S._STATE.update(tr=tr.NullTranscriber(), wanted=None)
     made_before = len(MADE)
     later.probe()
+    looked_load(later)
     check("...a look at one started again finds it answering, and gives it its model back before the next sentence",
           later.reachable is True and MADE[made_before:] == ["medium"] and S._STATE["tr"].model_name == "medium"
           and S._STATE["tr"].language == "ko", (later.reachable, MADE[made_before:]))
@@ -316,9 +377,18 @@ def main() -> int:
     # meets the old pod first. Its answer is the model in use, at the server's start too
     from fastapi import FastAPI
     old_service = FastAPI()
+    old_asks = []
+
+    @old_service.get("/health")
+    def old_health() -> dict:   # that release's health: no `wanted`
+        return {"ok": True, "service": "speech", "version": "0.14.1", "available": True, "model": "large-v3-turbo",
+                "live_model": "small", "language": "auto", "loading": "", "error": ""}
 
     @old_service.post("/load")
     def old_load(body: dict) -> dict:
+        old_asks.append(body.get("model"))
+        if body.get("model") == "slow":   # loaded in the request: answered once loaded
+            time.sleep(1.5)
         return {"ok": True, "service": "speech", "version": "0.14.1", "available": True, "model": body.get("model") or "large-v3-turbo",
                 "live_model": "small", "language": "auto", "loading": "", "error": ""}
     port3 = free_port()
@@ -333,9 +403,43 @@ def main() -> int:
         old_said = (met.model_name, met.live_name)
     except Exception as exc:
         old_said = repr(exc)
+    # a load there longer than the time a load's ask is answered in: waited for as long as a load may take, asked once.
+    # Given that time, it was asked again and again, and a load past two minutes failed and was loaded there all the same
+    was_ask = tr.ASK_WAIT if hasattr(tr, "ASK_WAIT") else None
+    tr.ASK_WAIT = 0.5
+    old_asks.clear()
+    try:
+        long_one = tr.RemoteTranscriber(f"http://127.0.0.1:{port3}", "slow").model_name
+    except Exception as exc:
+        long_one = repr(exc)
+    if was_ask is not None:
+        tr.ASK_WAIT = was_ask
     server4.should_exit = True
     thread4.join(10)
     check("the server's start takes the model an older speech service says it loaded", old_said == ("large-v3-turbo", "small"), old_said)
+    check("...and waits for a load there that takes longer than an ask's answer, asking once", long_one == "slow"
+          and old_asks == ["slow"], (long_one, old_asks))
+    # a service that stops answering while a load is followed, or while it is asked: said as down meanwhile, where it was
+    # said as on until the wait was over
+    class Gone:
+        def get(self, *a, **k):
+            raise httpx2.ConnectError("gone")
+        post = get
+    lost = tr.RemoteTranscriber.__new__(tr.RemoteTranscriber)
+    lost._httpx, lost._http, lost.url, lost.wanted = httpx2, Gone(), "http://gone", "slow"
+    lost._load_timeout, lost.reachable = 60.0, True
+    try:
+        lost._follow("slow", {"wanted": "slow", "loading": "slow"}, False)
+    except Exception:
+        pass
+    followed = lost.reachable
+    lost.reachable = True
+    try:
+        lost._ask_load(False)
+    except Exception:
+        pass
+    check("a service that stops answering is said as down while a load is followed or asked, not on until the wait is over",
+          followed is False and lost.reachable is False, (followed, lost.reachable))
 
     print("\n[which model the server makes]")
     cfg = types.SimpleNamespace(audio_enabled=True, transcriber="auto", speech_url=url, whisper_model="small")

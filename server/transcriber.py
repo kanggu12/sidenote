@@ -419,6 +419,7 @@ SIZES = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
 
 REACH_WAIT = 120.0   # seconds a first load waits for a speech service that is still starting
 LOAD_POLL = 0.5      # how often a load is followed in the speech service's /health (RemoteTranscriber._follow)
+ASK_WAIT = 10.0      # seconds the speech service has to answer a load's ask (it answers at once; 0.14.1's once loaded)
 
 
 class ServiceDown(RuntimeError):
@@ -490,6 +491,7 @@ class RemoteTranscriber:
         self._http = httpx2.Client(timeout=httpx2.Timeout(10.0, read=120.0), trust_env=False)
         self._load_timeout = load_timeout
         self._reload = threading.Lock()   # one load again at a time, whichever thread found the service without a model
+        self._reloading = None            # the thread of the load again a look started (probe), while it runs
         self._said_down = 0.0             # when the log last said the service does not answer
         self._set: dict = {}              # the language and the terms given it, given again to a service that started again
         # whether the service answered the last time it was asked (a call, or probe() when no one speaks): the server says
@@ -539,10 +541,16 @@ class RemoteTranscriber:
         until = time.monotonic() + REACH_WAIT
         while True:
             try:
+                # A service of the release before (0.14.1) loads in the request and answers once loaded, minutes for a
+                # first download: its answer is waited for as long as a load may take. Given ASK_WAIT, the ask was sent
+                # again every 12 s until REACH_WAIT, and a longer load failed and was then loaded there all the same
+                read = self._load_timeout if self._loads_in_request() else ASK_WAIT
                 r = self._http.post(f"{self.url}/load", json={"model": self.wanted, "restore": restore, "defer": defer},
-                                    timeout=self._httpx.Timeout(10.0))
+                                    timeout=self._httpx.Timeout(10.0, read=read))
                 break
             except self._httpx.TransportError as exc:
+                # not answering: said as down meanwhile, where a reload's service gone again was said as on for minutes
+                self.reachable = False
                 if time.monotonic() > until:
                     raise ServiceDown(f"the speech service at {self.url} does not answer ({type(exc).__name__})") from exc
                 time.sleep(2)
@@ -550,6 +558,15 @@ class RemoteTranscriber:
         if r.status_code >= 400:
             raise RuntimeError(_said(r) or f"the speech service could not load {self.wanted or 'its model'}")
         return r.json()
+
+    def _loads_in_request(self) -> bool:
+        """A speech service of the release before this one (0.14.1), which has no `wanted` in its health."""
+        r = self._http.get(f"{self.url}/health", timeout=self._httpx.Timeout(5.0))
+        try:
+            st = r.json()
+        except ValueError:   # not its health: asked as this release's
+            return False
+        return r.status_code == 200 and isinstance(st, dict) and "wanted" not in st
 
     def _follow(self, want: str, st: dict, restore: bool, defer: bool = False) -> dict:
         """The load of `want` followed in /health until it is in use. Raises with the service's own reason when it failed,
@@ -580,6 +597,7 @@ class RemoteTranscriber:
                 got = None
             if not isinstance(got, dict):   # not answering: waited for, as a service starting again is
                 gone = gone or time.monotonic()
+                self.reachable = False   # and said as down meanwhile (the panels, through speech_watch)
                 if time.monotonic() - gone > REACH_WAIT:
                     raise ServiceDown(f"the speech service at {self.url} stopped answering while {want} loaded")
                 continue
@@ -639,6 +657,10 @@ class RemoteTranscriber:
         if time.monotonic() < (self._next_restore if restore else 0.0) or time.monotonic() < self._next_reload:
             return False
         with self._reload:
+            # replaced since it was found without its model (the look's load runs in a thread of its own, a moment later):
+            # asked for now, it would take the place of the model chosen in the panel, which another client loads there
+            if self.retired:
+                return False
             try:
                 self._load(restore)
                 if "language" in self._set:
@@ -671,16 +693,25 @@ class RemoteTranscriber:
             self.reachable = False
             return
         self.reachable = True
-        if self.retired or st.get("loading"):   # another takes this one's place, or a load there settles what it runs
+        # another takes this one's place, a load there settles what it runs, or this one's own load there is followed still
+        if self.retired or st.get("loading") or (self._reloading is not None and self._reloading.is_alive()):
             return
         if not st.get("available"):
-            self._reload_model(restore=True)
+            self._reload_soon(restore=True)
         elif self.model_name and st.get("model") != self.model_name:
             # It runs another model than the server says: a load the server gave up waiting for (a download slower than
             # the load's time limit), finished there after all. The server put its choice back; the service follows it
             log.warning("the speech service runs %s where the server uses %s: loading %s there again",
                         str(st.get("model"))[:60], self.model_name, self.model_name)
-            self._reload_model(restore=False)
+            self._reload_soon(restore=False)
+
+    def _reload_soon(self, restore: bool) -> None:
+        """_reload_model in a thread of its own: the look (speech_watch) goes on telling the panels what speech is while the
+        load is followed there, minutes for a first download. It waited for the load, and said "on" all along about a
+        service that went away again meanwhile."""
+        self._reloading = threading.Thread(target=self._reload_model, kwargs={"restore": restore}, daemon=True,
+                                           name="speech-reload")
+        self._reloading.start()
 
     def set_hints(self, hint, extra=()) -> None:
         self._set["hints"] = {"hint": hint, "extra": list(extra or ())}
