@@ -6,6 +6,37 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-01
+
+Fixes from a look over the whole of Sidenote: what the server could not take, what the launcher started and left, the
+panel's keys, and the guides.
+
+### Fixed
+
+- A problem read aloud for 60 to 90 seconds was lost where speech runs as its own service (compose, the chart): the
+  service refused more than a minute of sound, and the server took the refusal for nothing heard.
+- A settings file holding JSON that is no object (`null`, a list) stopped the server from starting; it is set aside with
+  a line in the log.
+- Sound sent at a rate no speech model takes (from a foreign or broken client) grew the server's memory with every message,
+  and a screen of far more pixels than any screen was decoded whole: one picture of 12,000 by 12,000 took 1.2 GB. Such
+  sound is left out, and a screen or a scrolled page past the pixels of three 8K screens is refused before it is decoded,
+  with a notice in the panel.
+- `./sidenote capture --up` stops the server it brought up when the capture program does not start, and when the capture
+  ends in the terminal (Ctrl+C, `--once`, a failure): the server stayed up with nothing to end it.
+- `./sidenote uninstall --data` removes the log folder, which a lock file left by every `down` kept there.
+- A Claude Code answer cut short as it was being sent no longer writes an error to the log.
+- The history's write-ahead log goes into its file as the server ends, where it stayed beside it at a few megabytes.
+- The welcome's headline and subtitle no longer end on one word alone on a phone.
+- `/` held down a moment no longer types slashes into the contents' search.
+
+### Changed
+
+- **Export** and **What was heard** say what they open beside their icon.
+- `q` takes the keyboard to the question box; the list of keys and the guide name it.
+- The guide says how to update the app and how to remove it, with what stays behind, names seven more settings and the
+  capture card's key as the panel shows it, and pictures the panel's parts as they are now; the README names the model
+  for an 8 GB GPU.
+
 ## [0.14.4] - 2026-12-01
 
 Fixes for speech in the desktop app and in the speech service, the speech service as the launcher and the chart start
@@ -1220,7 +1251,8 @@ Code answers come in a language you choose when nothing names one, Python by def
 
 The first public release: the app for Windows and Linux, the Docker setup, the Helm chart and the capture program.
 
-[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.14.4...HEAD
+[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.14.5...HEAD
+[0.14.5]: https://github.com/kanggu12/sidenote/compare/v0.14.4...v0.14.5
 [0.14.4]: https://github.com/kanggu12/sidenote/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/kanggu12/sidenote/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/kanggu12/sidenote/compare/v0.14.1...v0.14.2
