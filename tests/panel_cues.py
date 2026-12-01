@@ -393,7 +393,7 @@ def group_rest(br, s) -> None:
     # its words fit there, and under the bar where they do not
     p = Page(br, s, [row(1)], w=1920, h=1080, settle=500)
     p.drop()
-    p.page.wait_for_function("() => !!document.querySelector('#alerts .alert.bad')", timeout=8000)
+    p.page.wait_for_function("() => !!document.querySelector('#alerts .alert.bad')", timeout=support.WAIT_MS)
     where = """() => { const b = document.querySelector('#alerts .alert.bad'), t = document.querySelector('#toast > .alert');
       const bs = getComputedStyle(document.getElementById('alerts')), br = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
       const bar = document.querySelector('.bar').getBoundingClientRect();
@@ -440,7 +440,7 @@ def group_rest(br, s) -> None:
     check("a phone scrolled: the capture program's band goes with the page, holding nothing under the bar", got == {"bands": 1, "stuck": False, "held": "0px"},
           got)
     p.drop()
-    p.page.wait_for_function("() => !!document.querySelector('#alerts .alert.bad')", timeout=8000)
+    p.page.wait_for_function("() => !!document.querySelector('#alerts .alert.bad')", timeout=support.WAIT_MS)
     p.js("() => scrollTo(0, 0)")
     p.wait(300)
     got = p.js(held)
@@ -514,9 +514,39 @@ def group_rest(br, s) -> None:
     p.close()
 
 
+def opened_again():
+    """A page Chromium dropped for a change of the machine's networks (Docker making or removing one as another container
+    starts) is opened once more, and loads: it failed the suite with net::ERR_NETWORK_CHANGED. Every other error is the
+    page's own, and stands."""
+    tries = []
+
+    def flaky(page, url, **kw):
+        tries.append(url)
+        if len(tries) == 1:
+            raise RuntimeError("Page.goto: net::ERR_NETWORK_CHANGED at " + url)
+        if len(tries) == 3:   # the same drop as Chromium breaks a navigation off for its own error page
+            raise RuntimeError(f'Page.goto: Navigation to "{url}" is interrupted by another navigation to "chrome-error://chromewebdata/"')
+        return "loaded"
+
+    def broken(page, url, **kw):
+        raise RuntimeError("Page.goto: net::ERR_CONNECTION_REFUSED at " + url)
+    loaded = support.goto_again(flaky)(None, "http://127.0.0.1:1/")
+    loaded = loaded == support.goto_again(flaky)(None, "http://127.0.0.1:1/") and loaded
+    try:
+        support.goto_again(broken)(None, "http://127.0.0.1:1/")
+        refused = False
+    except RuntimeError:
+        refused = True
+    from playwright.sync_api import Page as PwPage
+    check("a page dropped for a network change is opened once more; any other error stands; every suite's goto does it",
+          loaded == "loaded" and len(tries) == 4 and refused and getattr(PwPage.goto, "again", False)
+          and getattr(PwPage.reload, "again", False), (loaded, tries, refused))
+
+
 def main():
     from playwright.sync_api import sync_playwright
     support.need_vendor(h.PANEL)
+    opened_again()
     with sync_playwright() as pw:
         br = pw.chromium.launch()
         s = Stand("cues")

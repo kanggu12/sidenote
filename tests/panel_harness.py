@@ -170,18 +170,24 @@ class Page:
     """A page of the panel: opened on the rows given, told what a server tells a panel that opens."""
 
     def __init__(self, browser, stand: Stand, rows=(), w=1600, h=1000, theme="dark", settle=700, status=True, reduced=True,
-                 locale=None, query=""):
+                 locale=None, query="", zoom=1.0):
         # locale: the browser's language, Korean unless a suite asks for another (support.LOCALE); query: added to the
-        # address, as ?lang=ko
+        # address, as ?lang=ko; zoom: the browser's zoom, the window staying w by h: w/zoom CSS pixels wide, zoom device
+        # pixels each
         stand.rows = list(rows)
         self.stand = stand
         self.errors: list[str] = []
-        self.ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=theme, reduced_motion="reduce" if reduced else "no-preference",
+        scale = {"device_scale_factor": zoom} if zoom != 1 else {}   # at 100% a browser wrapped with its own scale keeps it
+        self.ctx = browser.new_context(viewport={"width": round(w / zoom), "height": round(h / zoom)}, **scale,
+                                       color_scheme=theme, reduced_motion="reduce" if reduced else "no-preference",
                                        locale=locale or support.LOCALE, accept_downloads=True)
         self.page = self.ctx.new_page()
-        self.page.set_default_timeout(8000)
+        self.page.set_default_timeout(support.WAIT_MS)
         self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
         self.page.on("console", lambda m: self.errors.append(f"console: {m.text}") if m.type == "error" and "Failed to load" not in m.text else None)
+        # a script or a style of the page Chromium dropped for a change of the machine's networks (support.network_cut)
+        self.cut: list[str] = []
+        self.page.on("requestfailed", lambda r: self.cut.append(r.url) if support.network_cut(r.failure or "") else None)
         self.page.add_init_script(SOCKET)
         self.page.add_init_script(f"try {{ localStorage.setItem('sidenote-theme', {json.dumps(theme)}); }} catch (e) {{}}")
         # Motion is on unless it is turned off (theme.js): a page asked for less motion here is one set to follow the system
@@ -191,7 +197,20 @@ class Page:
         # The panel's socket made, with its handler (SOCKET), before the first message: a fixed 120 ms after the load was too
         # short on a loaded machine, and the first message found no socket to arrive on
         if status:
-            self.page.wait_for_function("() => !!(window.__sock && window.__sock.onmessage)", timeout=8000)
+            for last in (False, True):
+                try:
+                    self.page.wait_for_function("() => !!(window.__sock && window.__sock.onmessage)", timeout=support.WAIT_MS)
+                    if not self.cut or last:
+                        break
+                except Exception:
+                    if not self.cut or last:
+                        raise
+                # the page came without one of its scripts or styles, dropped as Docker changed the networks (with no socket,
+                # or with a library missing): opened once more, as a page dropped whole is (support.goto_again), and what
+                # the first load threw for the missing script is not the page's
+                self.cut.clear()
+                self.errors.clear()
+                self.page.reload(wait_until="load")
         self.page.wait_for_timeout(120)
         if status:
             self.open_messages()

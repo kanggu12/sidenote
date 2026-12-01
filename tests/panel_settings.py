@@ -657,7 +657,7 @@ def main():
             print(f"     sheet open: {vis}")
             el = pg.query_selector("#settings")
             if el and vis.get("overlay"):
-                el.screenshot(path=str(OUT / "settings.png"), timeout=8000)
+                el.screenshot(path=str(OUT / "settings.png"), timeout=support.WAIT_MS)
                 print(f"  shot: {OUT / 'settings.png'}")
             # with one dropdown open, which is the part the system used to draw
             # a disabled control cannot be opened: take the first one that is not

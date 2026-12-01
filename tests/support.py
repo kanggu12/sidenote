@@ -17,6 +17,9 @@ the data present.
                      default: a new temporary folder (tests/run.sh sets one for the whole run)
   PY                 an interpreter with the server's packages, for what a panel suite asks of the server's own code
                      default: <repo>/.venv/bin/python if there is one, else the interpreter running the suite
+  SIDENOTE_TEST_WAIT_MS  how long a panel suite waits for a page and its socket, in ms (WAIT_MS): raised for a slow or
+                     busy machine, where several browser suites at once took a page past 8 s to load
+                     default: 8000
 
 Only the standard library is used here: the panel suites run in an interpreter that may hold Playwright alone.
 """
@@ -35,6 +38,40 @@ ROOT = Path(__file__).resolve().parent.parent      # the repository: this file i
 # The panel speaks the browser's language (panel/i18n.js), and the panel suites read its Korean words: every page they open asks
 # for Korean. tests/panel_lang.py opens the English one.
 LOCALE = "ko-KR"
+# How long a page and its socket are waited for (the panel harness): one number, which a busy machine raises
+WAIT_MS = int(os.environ.get("SIDENOTE_TEST_WAIT_MS") or 8000)
+
+
+def network_cut(error: str) -> bool:
+    """Whether Chromium dropped a load for a change of the machine's networks (Docker making or removing one as another
+    container starts or stops): net::ERR_NETWORK_CHANGED, or a navigation it broke off for its own error page."""
+    return "ERR_NETWORK_CHANGED" in error or "chrome-error://chromewebdata/" in error
+
+
+def goto_again(call):
+    """`call` (Playwright's Page.goto or Page.reload) made once more when Chromium dropped the page for a change of the
+    machine's networks (network_cut): such a drop failed a suite with a page that loads the second time. Any other error
+    stands."""
+    def once_more(page, *args, **kw):
+        try:
+            return call(page, *args, **kw)
+        except Exception as exc:
+            if not network_cut(str(exc)):
+                raise
+            return call(page, *args, **kw)
+    once_more.again = True   # wrapped once, however many times this module is loaded
+    return once_more
+
+
+# Every suite opens and reloads its pages through Playwright's own Page.goto and Page.reload, and every browser suite imports
+# this module (directly or through panel_harness): wrapped here once, for all of them. The server suites run without Playwright
+try:
+    from playwright.sync_api import Page as _Page
+    for _name in ("goto", "reload"):
+        if not getattr(getattr(_Page, _name), "again", False):
+            setattr(_Page, _name, goto_again(getattr(_Page, _name)))
+except ImportError:
+    pass
 
 
 def _folder(var: str, default: Path) -> Path:

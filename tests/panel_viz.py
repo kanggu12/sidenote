@@ -164,7 +164,7 @@ def prompt_examples():
     return found
 
 
-def wait_for(pn, js, ms=8000):
+def wait_for(pn, js, ms=support.WAIT_MS):
     """Poll a condition in the page (mermaid loads 3.5 MB and draws asynchronously)."""
     for _ in range(ms // 100):
         if pn.ev(js):

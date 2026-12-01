@@ -28,6 +28,7 @@ tests/run.sh --check      # every suite on disk is in a list and in this file
 | `PY` | an interpreter with the server's packages: runs the server group, and writes what the panel group needs from the server's own code | `python3` |
 | `PW` | an interpreter with Playwright: runs the panel group | `python3` |
 | `SIDENOTE_TEST_OUT` | where the logs, screenshots, the served copy of the panel and the settings message go | a new temporary folder |
+| `SIDENOTE_TEST_WAIT_MS` | how long a panel suite waits for a page and its socket, in ms: raise it on a busy machine (a page opened while Docker changes the machine's networks is opened once more by itself) | `8000` |
 | `SIDENOTE_BENCH` | the local model bench: real screenshots, and the answers the models wrote for them (`out-depth/`) | `scratch/local-llm-bench` |
 | `SIDENOTE_CORPUS` | the public problem corpus, whose drawn figures the face cover must leave alone | `scratch/corpus-data` |
 | `SIDENOTE_FACES` | the face photo the face cover is checked with (`face.jpg`, any frontal face) | `scratch/smoke/fixtures/faces` |

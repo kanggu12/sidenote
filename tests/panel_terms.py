@@ -356,7 +356,7 @@ def group_edges(br, s):
     paste(p, TEXT)
     press(p, "[data-terms=find]")
     p.drop()
-    p.page.wait_for_function("() => wsState === 'up'", timeout=8000)   # the page connects again by itself
+    p.page.wait_for_function("() => wsState === 'up'", timeout=SUPPORT.WAIT_MS)   # the page connects again by itself
     p.wait(150)
     st = state(p)
     check("a dropped connection while finding: the text stays and Find can be pressed again", st["text"] == TEXT and st["find"]["off"] is False
