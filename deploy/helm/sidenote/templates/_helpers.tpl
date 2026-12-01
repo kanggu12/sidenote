@@ -84,6 +84,29 @@ storageClassName: {{ .storageClass | quote }}
 {{- end -}}
 
 {{/*
+Whether the speech service runs: speech.enabled, speech on in server.env as the server reads it (SIDENOTE_AUDIO not 0, false,
+no or off, SIDENOTE_TRANSCRIBER not null, in any case), and the server not pointed elsewhere by server.env
+(SIDENOTE_SPEECH_URL empty, for its own pod, or another service). Otherwise its pod sat idle with its memory requested, where
+compose's launcher starts no speech container (./sidenote, speech_where). "true", or nothing.
+*/}}
+{{- define "sidenote.speech.used" -}}
+{{- $user := .Values.server.env | default dict -}}
+{{- $audio := "" -}}
+{{- if hasKey $user "SIDENOTE_AUDIO" -}}{{- $audio = index $user "SIDENOTE_AUDIO" | toString | lower | trim -}}{{- end -}}
+{{- $how := "" -}}
+{{- if hasKey $user "SIDENOTE_TRANSCRIBER" -}}{{- $how = index $user "SIDENOTE_TRANSCRIBER" | toString | lower | trim -}}{{- end -}}
+{{- /* the host an address in server.env names: this chart's speech Service, by its name or its cluster name, is still it */ -}}
+{{- $own := include "sidenote.componentName" (dict "context" . "component" "speech") -}}
+{{- $ours := true -}}
+{{- if hasKey $user "SIDENOTE_SPEECH_URL" -}}
+{{- $url := index $user "SIDENOTE_SPEECH_URL" | toString | lower | trim -}}
+{{- $host := regexReplaceAll "[/:].*$" (regexReplaceAll "^[a-z0-9+.-]*://" $url "") "" -}}
+{{- $ours = or (eq $host $own) (hasPrefix (printf "%s." $own) $host) -}}
+{{- end -}}
+{{- if and .Values.speech.enabled (not (has $audio (list "0" "false" "no" "off"))) (ne $how "null") $ours -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 The speech service's environment (speech-deployment.yaml): what server.env says of speech that the service reads (its
 models, their threads, speech off), as the server's own process read them before, and the values that make the image the
 speech service. The language and the terms the server sends it itself.
@@ -185,7 +208,7 @@ sidenote.validate). Rendered as a list for "env:".
 {{- end -}}
 {{- /* The speech service (speech-deployment.yaml): the speech model in a pod of its own. Off, the server runs it itself,
 as compose's SIDENOTE_SPEECH_URL empty does. server.env may name another one. */ -}}
-{{- if .Values.speech.enabled -}}
+{{- if include "sidenote.speech.used" . -}}
 {{- $_ := set $env "SIDENOTE_SPEECH_URL" (printf "http://%s:8779" (include "sidenote.componentName" (dict "context" . "component" "speech"))) -}}
 {{- else -}}
 {{- $_ := set $env "SIDENOTE_SPEECH_URL" "" -}}

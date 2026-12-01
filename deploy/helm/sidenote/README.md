@@ -20,7 +20,7 @@ first and what differs from compose.
 | Component | compose service | Kubernetes objects | Notes |
 |:---|:---:|:---|:---|
 | Analysis server and panel | `server` | Deployment, Service (ClusterIP, port 8777), PersistentVolumeClaim, NetworkPolicy | Image built from `docker/Dockerfile`. One replica |
-| Speech service | `speech` | Deployment, Service (port 8779), PersistentVolumeClaim, NetworkPolicy | The server's image as `server/speech_service.py`: the speech model, with its own limits and restarts. Only the server reaches it. `speech.enabled` |
+| Speech service | `speech` | Deployment, Service (port 8779), PersistentVolumeClaim, NetworkPolicy | The server's image as `server/speech_service.py`: the speech model, with its own limits and restarts. Only the server reaches it. `speech.enabled`; none while `server.env` turns speech off or points `SIDENOTE_SPEECH_URL` elsewhere |
 | Code runner | `runner` | Deployment, Service (port 8000), NetworkPolicy, Secret (its token) | Image built from `runner/Dockerfile`. No network at all; see "Code runner isolation" |
 | Local model | `llm` | Deployment, Service (port 11434), PersistentVolumeClaim, NetworkPolicy | `ollama/ollama:0.40.5`, on an NVIDIA or AMD GPU (`llm.gpuVendor`). `llm.enabled` |
 | Model download | `llm-pull` | Job (Helm hook), NetworkPolicy | Off until `llm.pull.enabled=true` |

@@ -40,9 +40,10 @@ SETS = {"every part": ["llm.pull.enabled=true"],
         "Codex's login from a Secret": ["llm.pull.enabled=true", "agent.provider=codex", "agent.auth.existingSecret=codex-login"]}
 
 
-def render(release: str, values=SETS["every part"]) -> list[dict]:
-    """The chart as one release writes it, in the namespace both share."""
-    sets = [x for v in values for x in ("--set", v)]
+def render(release: str, values=SETS["every part"], strings=()) -> list[dict]:
+    """The chart as one release writes it, in the namespace both share. `strings`: values set as text (--set reads "null"
+    as YAML's null, which drops the key, and "false" as a boolean)."""
+    sets = [x for v in values for x in ("--set", v)] + [x for v in strings for x in ("--set-string", v)]
     out = subprocess.run(["helm", "template", release, str(CHART), "--namespace", "shared", *sets],
                          capture_output=True, text=True, check=True).stdout
     return [d for d in yaml.safe_load_all(out) if d]
@@ -125,6 +126,25 @@ check("server.env's HF_HUB_OFFLINE and speech settings reach the speech pod, and
       and senv.get("SIDENOTE_SPEECH_URL") == "http://alpha-sidenote-speech:8779", {"speech": env, "server url": senv.get("SIDENOTE_SPEECH_URL")})
 check("...and none of the server's other settings (an agent's key goes nowhere near it)",
       not any(k.startswith(("SIDENOTE_AGENT", "ANTHROPIC", "CLAUDE")) for k in env), sorted(env))
+
+
+def speech_objects(values: list[str], strings=()) -> list[str]:
+    """The kinds rendered for the speech service with these values set."""
+    return sorted(d["kind"] for d in render("alpha", SETS["every part"] + values, strings)
+                  if d["metadata"]["name"].startswith("alpha-sidenote-speech"))
+
+
+# None while the server does not use it, as compose's launcher starts no speech container then: speech off in server.env
+# (in any case, false too), or the server pointed elsewhere. Its pod sat idle with its memory requested
+WHOLE = ["Deployment", "NetworkPolicy", "PersistentVolumeClaim", "Service"]
+unused = {v: speech_objects([v]) for v in ("server.env.SIDENOTE_AUDIO=0", "server.env.SIDENOTE_AUDIO=false",
+                                           "server.env.SIDENOTE_SPEECH_URL=",
+                                           "server.env.SIDENOTE_SPEECH_URL=http://whisper.lan:9000")}
+unused["server.env.SIDENOTE_TRANSCRIBER=NULL"] = speech_objects([], ["server.env.SIDENOTE_TRANSCRIBER=NULL"])
+unused["server.env.SIDENOTE_AUDIO=Off"] = speech_objects([], ["server.env.SIDENOTE_AUDIO=Off"])
+named = speech_objects(["server.env.SIDENOTE_SPEECH_URL=http://alpha-sidenote-speech.shared.svc.cluster.local:8779"])
+check("no speech service while speech is off in server.env or the server is pointed elsewhere; there by default and when named",
+      all(kinds == [] for kinds in unused.values()) and named == WHOLE and speech_objects([]) == WHOLE, {**unused, "named": named})
 
 print(f"\n==== {len(PASS)} passed, {len(FAIL)} failed ====")
 sys.exit(1 if FAIL else 0)

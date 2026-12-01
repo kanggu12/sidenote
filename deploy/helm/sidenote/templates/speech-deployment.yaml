@@ -1,4 +1,4 @@
-{{- if .Values.speech.enabled }}
+{{- if include "sidenote.speech.used" . }}
 # The speech model as a service of its own (compose service "speech", server/speech_service.py): the server sends it the
 # sound it is given and gets the words back (the server's SIDENOTE_SPEECH_URL). The server's image, another program in it
 # (SIDENOTE_ROLE=speech). Its decoder's threads, its two models and their loading have their own limits and restarts here.

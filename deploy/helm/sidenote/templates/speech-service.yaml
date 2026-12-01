@@ -1,4 +1,4 @@
-{{- if .Values.speech.enabled }}
+{{- if include "sidenote.speech.used" . }}
 # The speech service's port, for the server's SIDENOTE_SPEECH_URL (http://<this>:8779). The NetworkPolicy beside it lets
 # the server's pods in and nothing else.
 apiVersion: v1

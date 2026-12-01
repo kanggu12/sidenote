@@ -92,6 +92,19 @@ suite() {   # suite <name> <interpreter>: the command that runs one suite, into 
 accounted || exit 2
 [ "$only_check" = 1 ] && { echo "every suite is in a list and in tests/README.md"; exit 0; }
 
+# A name in SUITES that this run does not start (mistyped, of the other group, or one of the suites with a CI job of their
+# own) ran nothing, and the run said every suite passed all the same: chart_check named beside launcher_args ran nowhere.
+# Refused, with the way it runs alone
+for n in ${SUITES:-}; do
+  starts=" $([ "$group" != panel ] && echo "${SERVER[*]}") $([ "$group" != server ] && echo "${PANEL[*]}") "
+  [[ "$starts" == *" $n "* ]] && continue
+  where=""; [ -f "tests/$n.py" ] && where=" (it runs alone: tests/$n.py)"; [ -f "tests/$n.sh" ] && where=" (it runs alone: tests/$n.sh)"
+  [[ " ${SERVER[*]} " == *" $n "* ]] && where=" (a suite of the server group)"
+  [[ " ${PANEL[*]} " == *" $n "* ]] && where=" (a suite of the panel group)"
+  echo "tests/run.sh: SUITES names $n, which this run does not start$where" >&2
+  exit 2
+done
+
 if [ "$list" = 1 ]; then               # what a run would start, one line a suite, and nothing else
   if [ "$group" != panel ]; then
     echo "server and capture (mock mode)"

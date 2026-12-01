@@ -1,4 +1,4 @@
-{{- if and .Values.speech.enabled .Values.networkPolicy.enabled }}
+{{- if and (include "sidenote.speech.used" .) .Values.networkPolicy.enabled }}
 # compose.yaml publishes no port for the speech service: the server is its one client, and what it is sent is the room's
 # speech. Only the server's pods may connect here. Its own connections out stay open, for the first download of a model.
 apiVersion: networking.k8s.io/v1

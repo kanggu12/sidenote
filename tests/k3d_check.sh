@@ -13,7 +13,8 @@
 # K3D_CHECK_PORT is the port-forward's local port (18777). A failed install prints why the pods are not running.
 #
 # Needs docker, k3d, helm and kubectl (K3D, HELM, KUBECTL name other binaries), and pulls the k3s image once. The
-# local model and web search stay off, so no GPU is used; the speech model is not downloaded (SIDENOTE_TRANSCRIBER).
+# local model and web search stay off, so no GPU is used; the speech model is not downloaded (HF_HUB_OFFLINE, which
+# reaches the speech pod: it runs without a model, as the guide for no internet has it before its bundle is unpacked).
 set -uo pipefail
 K3D=${K3D:-k3d}
 HELM=${HELM:-helm}
@@ -71,8 +72,7 @@ set_images=(--set "server.image.repository=${SERVER_IMG%:*}" --set "server.image
             --set server.image.pullPolicy=Never --set "runner.image.repository=${RUNNER_IMG%:*}"
             --set "runner.image.tag=${RUNNER_IMG##*:}" --set runner.image.pullPolicy=Never)
 "$HELM" install sidenote "$REPO/deploy/helm/sidenote" --namespace "$NS" --create-namespace "${set_images[@]}" \
-  --set llm.enabled=false --set search.enabled=false --set-string server.env.SIDENOTE_TRANSCRIBER=null \
-  --set-string server.env.HF_HUB_OFFLINE=1 \
+  --set llm.enabled=false --set search.enabled=false --set-string server.env.HF_HUB_OFFLINE=1 \
   "${EXTRA[@]}" --wait --timeout "$WAIT" > "$SP/k3d_install.log" 2>&1
 check "helm install, every pod ready" grep -q "STATUS: deployed" "$SP/k3d_install.log"
 kc get pods --no-headers | sed 's/^/  /'

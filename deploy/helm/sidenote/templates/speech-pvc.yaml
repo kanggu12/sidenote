@@ -1,4 +1,4 @@
-{{- if and .Values.speech.enabled .Values.speech.persistence.enabled (not .Values.speech.persistence.existingClaim) }}
+{{- if and (include "sidenote.speech.used" .) .Values.speech.persistence.enabled (not .Values.speech.persistence.existingClaim) }}
 # The whisper models (compose volume hf-cache), downloaded once: about 2.1 GB for the two defaults.
 apiVersion: v1
 kind: PersistentVolumeClaim

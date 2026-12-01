@@ -241,6 +241,13 @@ case "$1" in
   # state/compose-broken, `ps` fails after it, with compose's own last line
   compose) if [ -f "$FAKE/state/no-compose" ]; then printf "docker: 'compose' is not a docker command.\nSee 'docker --help'\n" >&2; exit 1; fi
            if [ "${2:-}" = version ]; then cat "$FAKE/state/compose-version" 2>/dev/null || echo 2.29.7; exit 0; fi
+           # the services of compose.yaml (`config --services`); state/no-speech-service: a person's own file with none
+           # for speech
+           if [ "${2:-}" = config ] && [ "${3:-}" = --services ]; then
+             printf '%s\n' server runner searxng llm llm-pull
+             [ -f "$FAKE/state/no-speech-service" ] || echo speech
+             exit 0
+           fi
            if [ -f "$FAKE/state/port-taken" ] && printf '%s\n' "$@" | grep -qx up; then
              echo 'Error response from daemon: driver failed programming external connectivity on endpoint sidenote: Bind for 127.0.0.1:8777 failed: port is already allocated' >&2
              exit 1
@@ -531,16 +538,27 @@ s_upper="$(up_with "SIDENOTE_SPEECH_URL=HTTP://Speech:8779")"
 s_cname="$(up_with "SIDENOTE_SPEECH_URL=http://sidenote-speech:8779/")"
 s_other="$(up_with "SIDENOTE_SPEECH_URL=http://whisper.lan:9000")"
 printf 'SIDENOTE_SPEECH_URL=\n' > "$work/repo/.env"; s_dotenv="$(up_with "")"
-state; run logs speech; l_server="$(cat "$work/out")"
+# set empty in the shell over .env's off: compose hands the server the empty one, speech on, so the service is started
+printf 'SIDENOTE_AUDIO=0\n' > "$work/repo/.env"; s_shell_audio="$(up_with "SIDENOTE_AUDIO=")"
+printf 'SIDENOTE_TRANSCRIBER=null\n' > "$work/repo/.env"; s_shell_how="$(up_with "SIDENOTE_TRANSCRIBER=")"
+# an address .env builds from its own values, which compose fills in and this does not: started, idle at worst
+printf 'H=speech\nSIDENOTE_SPEECH_URL=http://${H}:8779\n' > "$work/repo/.env"; s_filled="$(up_with "")"
+rm -f "$work/repo/.env"
+# a compose file with no speech service: none named or scaled, which compose refuses ("no such service")
+no_speech_named() { last_call docker up; [[ " ${CALL[*]:-} " != *" speech=0 "* && " ${CALL[*]:-} " != *" speech "* ]] && echo clean || echo named; }
+state no-speech-service; EXTRA_ENV="SIDENOTE_AUDIO=0" run up; s_nosvc_off="$(no_speech_named)"
+state no-speech-service; EXTRA_ENV="SIDENOTE_OFFLINE=1" run up; s_nosvc_offline="$(no_speech_named)"
+printf 'SIDENOTE_SPEECH_URL=\n' > "$work/repo/.env"; state; run logs speech; l_server="$(cat "$work/out")"
 printf 'SIDENOTE_AUDIO=0\n' > "$work/repo/.env"; state; run logs speech; l_off="$(cat "$work/out")"
 printf 'SIDENOTE_SPEECH_URL=http://whisper.lan:9000\n' > "$work/repo/.env"; state; run logs speech; l_other="$(cat "$work/out")"
 rm -f "$work/repo/.env"
 if [ "$s_default $s_off $s_null $s_inside $s_named $s_upper $s_cname $s_other $s_dotenv" = "started none none none started started started none none" ] \
+   && [ "$s_shell_audio $s_shell_how $s_filled $s_nosvc_off $s_nosvc_offline" = "started started started clean clean" ] \
    && grep -qF "서버 컨테이너 안에서 실행됩니다: ./sidenote logs" <<<"$l_server" && grep -qF "서버에서 음성이 꺼져 있습니다" <<<"$l_off" \
    && grep -qF "다른 서비스가 받아 적습니다" <<<"$l_other"; then
   ok "up starts the speech service only when the server asks it, and logs speech says where speech is when there is none"
 else bad "up starts the speech service only when the server asks it, and logs speech says where speech is when there is none" \
-         "default $s_default off $s_off NULL $s_null empty $s_inside named $s_named upper $s_upper cname $s_cname other $s_other .env $s_dotenv; logs: $(head -1 <<<"$l_server") | $(head -1 <<<"$l_off") | $(head -1 <<<"$l_other")"; fi
+         "default $s_default off $s_off NULL $s_null empty $s_inside named $s_named upper $s_upper cname $s_cname other $s_other .env $s_dotenv; shell empty over .env $s_shell_audio $s_shell_how; filled $s_filled; no service $s_nosvc_off $s_nosvc_offline; logs: $(head -1 <<<"$l_server") | $(head -1 <<<"$l_off") | $(head -1 <<<"$l_other")"; fi
 
 # 8. The Windows process query fails: capture must not refuse to start as if one were already running.
 state ps-broken; run capture; wait_started
@@ -916,13 +934,30 @@ EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_SPEECH_URL=http://whisper.lan:9000" run sta
 state; health_with '{"present": true, "on": true, "ok": true, "model": "sidenote-gemma4:26b", "loaded": null}'
 speech_health '{"state": "failed", "remote": false}'
 EXTRA_ENV="SIDENOTE_LANG=en" run status; sown="$(cat "$work/out")"
+# a model that did not load in a speech service: ours names its log, another's its address (logs speech refuses it)
+state; health_with '{"present": true, "on": true, "ok": true, "model": "sidenote-gemma4:26b", "loaded": null}'
+speech_health '{"state": "failed", "remote": true}'
+EXTRA_ENV="SIDENOTE_LANG=en" run status; sfailed="$(cat "$work/out")"
+state; health_with '{"present": true, "on": true, "ok": true, "model": "sidenote-gemma4:26b", "loaded": null}'
+speech_health '{"state": "failed", "remote": true}'
+EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_SPEECH_URL=http://whisper.lan:9000" run status; sfailed_other="$(cat "$work/out")"
+# a compose file with no speech service while the server asks compose's (SIDENOTE_SPEECH_URL's default): neither up nor
+# restart brings one, so status names the address, and logs speech says there is none
+state no-speech-service; health_with '{"present": true, "on": true, "ok": true, "model": "sidenote-gemma4:26b", "loaded": null}'
+speech_health '{"state": "down", "remote": true}'
+EXTRA_ENV="SIDENOTE_LANG=en" run status; snosvc="$(cat "$work/out")"
+state no-speech-service; EXTRA_ENV="SIDENOTE_LANG=en" run logs speech; lnosvc="$(cat "$work/out")"
 if grep -qF "Speech recognition: the speech service does not answer: it went over its memory limit and Docker ended it (./sidenote up, ./sidenote logs speech)" <<<"$sdown" \
    && grep -qF "Speech recognition: the speech service does not answer (./sidenote restart, ./sidenote logs speech)" <<<"$shung" \
    && grep -qF "Speech recognition: the speech service does not answer (SIDENOTE_SPEECH_URL)" <<<"$sother" \
-   && grep -qF "Speech recognition: the model did not load (./sidenote logs)" <<<"$sown"; then
+   && grep -qF "Speech recognition: the model did not load (./sidenote logs)" <<<"$sown" \
+   && grep -qF "Speech recognition: the model did not load (./sidenote logs speech)" <<<"$sfailed" \
+   && grep -qF "Speech recognition: the model did not load (SIDENOTE_SPEECH_URL)" <<<"$sfailed_other" \
+   && grep -qF "Speech recognition: the speech service does not answer (no speech service in the compose file: SIDENOTE_SPEECH_URL)" <<<"$snosvc" \
+   && grep -qF "The compose file has no speech service (SIDENOTE_SPEECH_URL)" <<<"$lnosvc"; then
   ok "status says the speech service does not answer and why, what starts it again, and names the log that holds the reason"
 else bad "status says the speech service does not answer and why, what starts it again, and names the log that holds the reason" \
-         "$(grep -hF "Speech" <<<"$sdown$shung$sother$sown" | tr '\n' '|')"; fi
+         "$(grep -hF "Speech" <<<"$sdown$shung$sother$sown$sfailed$sfailed_other$snosvc" | tr '\n' '|') $(head -1 <<<"$lnosvc")"; fi
 
 # 38b. The GPU under the local model failing: status says it is the GPU, that a restart resets it and that the
 #      agent solves meanwhile, in the panel's words, and no command (it said "not responding (./sidenote llm logs)")
