@@ -154,7 +154,9 @@ case "$1" in
          fi
          echo "[main] the capture program would run here" ;;
     esac ;;
-  start) touch "$FAKE/state/running" ;;           # the windowless start: the program is now there
+  # the windowless start: the program is now there; with state/never-starts it never comes up (an option argparse refuses,
+  # a crash at its start)
+  start) [ -f "$FAKE/state/never-starts" ] || touch "$FAKE/state/running" ;;
 esac
 exit 0
 STUB
@@ -253,6 +255,10 @@ case "$1" in
              exit 1
            fi
            [ -f "$FAKE/state/compose-warn" ] && echo 'WARN[0000] The "SIDENOTE_X" variable is not set. Defaulting to a blank string.' >&2
+           # state/compose-running: the project's containers are there, as `ps -q` lists them (what down looks at first)
+           if [ -f "$FAKE/state/compose-running" ] && printf '%s\n' "$@" | grep -qx ps && printf '%s\n' "$@" | grep -qx -- -q; then
+             echo 0123456789ab; exit 0
+           fi
            if [ -f "$FAKE/state/compose-broken" ] && printf '%s\n' "$@" | grep -qx ps; then
              echo 'no configuration file provided: not found' >&2; exit 1
            fi
@@ -331,7 +337,7 @@ if [ "${1:-}" = -m ] && [ "${2:-}" = pip ]; then
   echo "pip 24.0"; exit 0
 fi
 for a in "$@"; do                                 # the capture program itself: started, as pgrep then counts it
-  if [ "$a" = client/capture.py ]; then touch "$FAKE/state/linux-capture"; exit 0; fi
+  if [ "$a" = client/capture.py ]; then [ -f "$FAKE/state/never-starts" ] && exit 1; touch "$FAKE/state/linux-capture"; exit 0; fi
 done
 echo tray                                         # the capture packages' question: all there
 STUB
@@ -559,6 +565,23 @@ if [ "$s_default $s_off $s_null $s_inside $s_named $s_upper $s_cname $s_other $s
   ok "up starts the speech service only when the server asks it, and logs speech says where speech is when there is none"
 else bad "up starts the speech service only when the server asks it, and logs speech says where speech is when there is none" \
          "default $s_default off $s_off NULL $s_null empty $s_inside named $s_named upper $s_upper cname $s_cname other $s_other .env $s_dotenv; shell empty over .env $s_shell_audio $s_shell_how; filled $s_filled; no service $s_nosvc_off $s_nosvc_offline; logs: $(head -1 <<<"$l_server") | $(head -1 <<<"$l_off") | $(head -1 <<<"$l_other")"; fi
+
+# 7b. Whoever starts the server stops it: a `capture --up` that brought the server up and then got no capture program (an
+#     option the program refuses, a crash at its start) stops that server again, where it stayed up with nothing to end it;
+#     one that found the server running stops nothing. In the terminal's form (--console, --once), the server it brought
+#     up goes with the capture however it ended, but not when the program ended because another one captures for it (76)
+downed() { last_call docker down; [ ${#CALL[@]} -gt 0 ] && echo down || echo up; }
+state server-down up-starts-server never-starts compose-running; run capture --up; c_fail="$(cat "$work/rc") $(downed)"; c_said="$(cat "$work/out")"
+state never-starts compose-running; run capture --up; c_theirs="$(cat "$work/rc") $(downed)"
+state server-down up-starts-server compose-running; run capture --up --console; c_console="$(downed)"
+state server-down up-starts-server compose-running; run capture --up --once; c_once="$(downed)"
+state server-down up-starts-server compose-running capture-busy; run capture --up --console; c_busy="$(downed)"
+state compose-running; run capture --console; c_plain="$(downed)"
+if [ "$c_fail | $c_theirs | $c_console $c_once $c_busy $c_plain" = "1 down | 1 up | down down up up" ] && grep -qF "이번에 켠 서버를 껐습니다" <<<"$c_said" \
+   && [ "$(grep -v '^[[:space:]]*$' <<<"$c_said" | tail -1 | grep -c '캡처 프로그램이 시작되지 않았습니다')" = 1 ]; then
+  ok "a capture --up whose capture did not start, or ended in the terminal, stops the server it brought up, and only that one"
+else bad "a capture --up whose capture did not start, or ended in the terminal, stops the server it brought up, and only that one" \
+         "failed start: $c_fail; theirs: $c_theirs; console $c_console, once $c_once, busy $c_busy, plain $c_plain; $(grep -F "이번에 켠" <<<"$c_said" | head -1) | last: $(tail -1 <<<"$c_said")"; fi
 
 # 8. The Windows process query fails: capture must not refuse to start as if one were already running.
 state ps-broken; run capture; wait_started
@@ -991,15 +1014,20 @@ if ! grep -qF ".lnk" <<<"$listed" && grep -qF ".venv-capture" <<<"$listed" && gr
 else bad "uninstall on Linux lists what it made there, keeps the agents' logins, and --yes removes it" \
          "list: $(tr '\n' '|' <<<"$listed" | head -c 300); compose down: ${#CALL[@]}, venv left: $([ -d "$work/repo/.venv-capture" ] && echo yes || echo no)"; fi
 
-# 41. help, in both languages: README's three commands first, setup-capture, the capture options people type (--up,
-#     --no-tray, --no-auto-stitch), gpu status, and the CI check's switch.
+# 41. help, in both languages: README's commands first (the local model's llm pull after the two that start it),
+#     setup-capture, the capture options people type (--up, --no-tray, --no-auto-stitch), gpu status, and the CI check's switch.
 missing=""
 for lang in en ko; do
   EXTRA_ENV="SIDENOTE_LANG=$lang" run help
-  for w in "./sidenote install, " "./sidenote llm pull, " "./sidenote capture --up" "setup-capture" "--no-tray" "--no-auto-stitch" \
+  for w in "./sidenote install, " "./sidenote llm pull" "./sidenote capture --up" "setup-capture" "--no-tray" "--no-auto-stitch" \
            "--up (" "gpu status" "SIDENOTE_CI_GATE=1"; do
     said "$w" || missing="$missing $lang:$w"
   done
+  # the start's line: install, then capture --up, the local model's llm pull after them, no step of the start
+  case "$(grep -m1 -E "Start here|처음에는" "$work/out")" in
+    *"./sidenote install"*"./sidenote capture --up"*"./sidenote llm pull"*) ;;
+    *) missing="$missing $lang:start-line-order" ;;
+  esac
 done
 if [ -z "$missing" ]; then ok "help names the start commands, setup-capture, the capture options, gpu status and the CI switch"
 else bad "help names the start commands, setup-capture, the capture options, gpu status and the CI switch" "missing:$missing"; fi
@@ -1208,6 +1236,15 @@ if grep -qF "(a tray icon, where the desktop shows them)" <<<"$lstart" && [ "$ln
   ok "on Linux, a capture started says where its tray icon is, and with --no-tray that it has none"
 else bad "on Linux, a capture started says where its tray icon is, and with --no-tray that it has none" \
          "plain: $(grep -F "capture started" <<<"$lstart" | tail -1) | --no-tray rc $lnotray_rc: $(grep -F "capture started" <<<"$lnotray" | tail -1)"; fi
+# ...and on Linux too, a capture --up whose capture did not start, or that ended in the terminal, stops the server it brought up
+state server-down up-starts-server never-starts compose-running; EXTRA_ENV="$lnx" run capture --up; l_fail="$(cat "$work/rc") $(downed)"; l_said="$(cat "$work/out")"
+state server-down up-starts-server compose-running; EXTRA_ENV="$lnx" run capture --up --console; l_console="$(downed)"
+state never-starts compose-running; EXTRA_ENV="$lnx" run capture --up; l_theirs="$(downed)"
+if [ "$l_fail $l_console $l_theirs" = "1 down down up" ] && grep -qF "Stopped the server this start brought up" <<<"$l_said" \
+   && [ "$(grep -v '^[[:space:]]*$' <<<"$l_said" | tail -1 | grep -c 'The capture program did not start')" = 1 ]; then
+  ok "on Linux, a capture --up whose capture did not start, or ended in the terminal, stops the server it brought up"
+else bad "on Linux, a capture --up whose capture did not start, or ended in the terminal, stops the server it brought up" \
+         "failed start: $l_fail; console $l_console; theirs $l_theirs; $(tail -2 <<<"$l_said" | tr '\n' '|')"; fi
 
 # 46. Claude Code on a Mac keeps its login in the Keychain, which the server in Docker cannot read, so there the login that
 #     counts is a token in .env. With the Mac's own Claude Code signed in and no token, doctor says the agent is not signed
@@ -1511,7 +1548,7 @@ fill_logs() {
   local f
   for f in history.sqlite-wal history.sqlite-shm .settings.json .switches.json .pace.json .spend.json .speed.json \
            .account.json .restart.npz stall.txt server.log server.log.1 events.jsonl events.jsonl.3 capture.log capture.log.2 \
-           none_7.png none_7_frame.png .ended .settings.tmp; do
+           none_7.png none_7_frame.png .ended .settings.tmp .down.lock; do
     printf 'there now: %s\n' "$f" > "$logs/$f"
   done
   printf 'older\n' > "$logs/before-restore-20260101-000000/history.sqlite"

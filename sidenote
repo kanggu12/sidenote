@@ -1469,6 +1469,18 @@ brought_up() {
   [ "$was" = 0 ]
 }
 
+# The server a `capture --up` brought up, stopped again when its capture did not start, or ended without the program's own
+# Quit (Ctrl+C in this terminal, --once, a failure): whoever starts the server stops it, and the program that was to end it
+# with its Quit is not there to. It stayed up with nothing to end it, and the next shortcut found it running and left it
+stop_what_started() {
+  # compose's own lines left out: the shortcut's window shows the last lines of this output (client/launch.pyw), and the
+  # reason the capture did not start, said after this, scrolled out of it behind a dozen of them
+  if (cmd_down) >/dev/null 2>&1; then
+    echo "  $(L "Stopped the server this start brought up" "이번에 켠 서버를 껐습니다")"
+  else
+    echo "  $(L "The server this start brought up did not stop: ./sidenote down" "이번에 켠 서버가 꺼지지 않았습니다: ./sidenote down")"
+  fi
+}
 # The capture program's --stop-server-on-quit on WSL: this checkout as Windows sees it, the only form the program takes
 # (client/capture.py, server_down_command). A checkout on a Windows drive (/mnt/c) has no such form, and hands nothing on.
 quit_ends() {
@@ -1660,6 +1672,7 @@ cmd_capture() {
       n=$((n + 1)); sleep 0.5
     done
     if ! capture_started "$base"; then
+      if [ "$started" = 1 ]; then stop_what_started; fi   # first: the reason below is the last thing said
       bad "$(L "The capture program did not start. See what stops it with ./sidenote capture --console." "캡처 프로그램이 시작되지 않았습니다. ./sidenote capture --console로 원인을 확인하세요.")"
       return 1
     fi
@@ -1684,7 +1697,10 @@ cmd_capture() {
   # another one already captures for this server (CAPTURE_REFUSED, set below) is not this capture ending: the stop
   # would end the one that runs, which nobody asked for, and "Capture ended." would say it of a capture that goes on.
   CAPTURE_REFUSED=0
-  trap 'if [ "$CAPTURE_REFUSED" = 0 ]; then cmd_capture_stop quiet || true; fi; term_title ""; if [ "$CAPTURE_REFUSED" = 0 ]; then echo; echo "  $(L "Capture ended." "캡처를 끝냈습니다.")"; fi' EXIT
+  # ...and the server this start brought up goes with the capture (stop_what_started), unless the program ended because
+  # another one captures for this server, which uses it. A global: the trap runs once this function has returned
+  CAPTURE_ENDS_SERVER="$started"
+  trap 'if [ "$CAPTURE_REFUSED" = 0 ]; then cmd_capture_stop quiet || true; fi; term_title ""; if [ "$CAPTURE_REFUSED" = 0 ]; then echo; echo "  $(L "Capture ended." "캡처를 끝냈습니다.")"; fi; if [ "$CAPTURE_REFUSED" = 0 ] && [ "$CAPTURE_ENDS_SERVER" = 1 ]; then stop_what_started; fi' EXIT
   trap 'exit 0' INT TERM
   # -X utf8: Windows Python writes a pipe in the ANSI code page (cp949), which turns Korean
   # device names and error messages into mojibake here and in capture.log.
@@ -1763,6 +1779,8 @@ cmd_capture_here() {
     echo "$(L "${B}Starting screen and sound capture${N} ${D}(Ctrl+C ends it)${N}" "${B}화면과 소리 캡처를 시작합니다${N} ${D}(끝내려면 Ctrl+C)${N}")"
     local rc=0
     ${cmd[@]+"${cmd[@]}"} ${opts[@]+"${opts[@]}"} ${ends[@]+"${ends[@]}"} 2>&1 | log_capture || rc=$?
+    # the server this start brought up goes with the capture, unless another program captures for it (76)
+    if [ ${#ends[@]} -gt 0 ] && [ "$rc" != 76 ]; then stop_what_started; fi
     # the program's own end: 0 when it was quit, 130 for Ctrl+C here, 76 when another one runs (said above it); anything
     # else is its failure, in the launcher's status too, where 0 said it went well
     case "$rc" in 0|130) return 0 ;; 76) return 1 ;; *) return "$rc" ;; esac
@@ -1781,7 +1799,7 @@ cmd_capture_here() {
     capture_started "$base" && break
     n=$((n + 1)); sleep 0.5
   done
-  capture_started "$base" || { bad "$(L "The capture program did not start. See what stops it with ./sidenote capture --console." "캡처 프로그램이 시작되지 않았습니다. ./sidenote capture --console로 원인을 확인하세요.")"; return 1; }
+  capture_started "$base" || { if [ ${#ends[@]} -gt 0 ]; then stop_what_started; fi; bad "$(L "The capture program did not start. See what stops it with ./sidenote capture --console." "캡처 프로그램이 시작되지 않았습니다. ./sidenote capture --console로 원인을 확인하세요.")"; return 1; }
   local tray=1   # --no-tray: no icon, whatever the packages allow (it was said to be in the notification area)
   for a in ${opts[@]+"${opts[@]}"}; do if [ "$a" = --no-tray ]; then tray=0; fi; done
   if [ "$packages" = tray ] && [ "$tray" = 1 ]; then
@@ -2099,12 +2117,13 @@ cmd_version() {   # what is actually installed and running, in one place
 # What Sidenote writes in the log folder ($LOG_PATH), by name: the history (with the two files SQLite keeps beside it),
 # the panel's settings and the screen and sound switches (each with the temporary file it is saved through), what the
 # server measured and noted (.pace, .speed, .spend, .account, .restart and their temporary files, stall.txt, the
-# folder's write test, .ended), the copy of the history a backup has the server make (.backup.sqlite), and the live
+# folder's write test, .ended), the lock that keeps two downs apart (.down.lock: every down, the tray's Quit Sidenote too,
+# leaves it, and the folder stayed behind it), the copy of the history a backup has the server make (.backup.sqlite), and the live
 # logs. Their rotated copies and the frames kept with SIDENOTE_DEBUG_FRAMES are found by their patterns
 # (remove_own_files). Anything else in the folder is not Sidenote's, and stays.
 SIDENOTE_FILES="history.sqlite history.sqlite-wal history.sqlite-shm .settings.json .settings.tmp .switches.json .switches.tmp
 .pace.json .pace.tmp .speed.json .speed.tmp .spend.json .spend.tmp .account.json .restart.npz .restart.npz.tmp.npz stall.txt
-.write-test .ended .backup.sqlite server.log events.jsonl capture.log"
+.write-test .ended .down.lock .backup.sqlite server.log events.jsonl capture.log"
 # What a backup holds, and the only names a restore takes from one: the history (with its write-ahead log when it was
 # copied as a file, with the server off), the settings, the switches, and the line that says what made the backup
 BACKUP_NAMES="history.sqlite history.sqlite-wal .settings.json .switches.json sidenote-backup.txt"
@@ -2785,7 +2804,7 @@ cmd_help() {   # the same text in each language, English first
     cat <<EOF
 ${B}Sidenote${N}: solves the problems on your screen and in its sound in real time, with the local model and a cloud agent (Claude Code, Codex), and writes the answers in a panel.
 
-  Start here: ./sidenote install, then ./sidenote llm pull, then ./sidenote capture --up
+  Start here: ./sidenote install, then ./sidenote capture --up (./sidenote llm pull for the local model)
 
   ${B}Start and stop${N}
     ./sidenote install        First install: server, capture packages, shortcut, checks (--with-models adds the models)
@@ -2846,7 +2865,7 @@ EOF
   cat <<KOHELP
 ${B}Sidenote${N}: 화면과 소리 속 문제를 이 PC의 모델과 클라우드 에이전트(Claude Code, Codex)가 실시간으로 풀어 패널에 적어 줍니다.
 
-  처음에는 순서대로: ./sidenote install, ./sidenote llm pull, ./sidenote capture --up
+  처음에는 순서대로: ./sidenote install, ./sidenote capture --up (이 PC의 모델은 ./sidenote llm pull)
 
   ${B}시작과 끝${N}
     ./sidenote install        처음 설치: 서버, 캡처 패키지, 바로가기, 점검 (--with-models면 모델까지)
