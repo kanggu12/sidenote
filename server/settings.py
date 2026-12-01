@@ -373,6 +373,11 @@ class Settings:
         except Exception as exc:
             log.warning("settings not restored (%s)", exc)
             return
+        # JSON that is no object (null, a list, a string: a file written by hand or by another program) is no settings
+        # either: read as one, it ended the server's start before it listened
+        if not isinstance(saved, dict):
+            log.warning("settings not restored (the file holds %s, not the settings)", type(saved).__name__)
+            return
         for k, v in saved.items():
             k = RENAMED.get(k, k)   # a key written before the cloud agent could be other than the agent
             if k == "agent_model_name" and isinstance(v, str):

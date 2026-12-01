@@ -55,12 +55,12 @@ def _runner_call(url: str, path: str, payload: dict | None, timeout: float) -> d
         conn.close()
 
 
-def _post_json(url: str, payload: dict, timeout: float) -> dict:
+def post_json(url: str, payload: dict, timeout: float) -> dict:
     """POST a run to the runner and return its JSON answer. Runs in an executor."""
     return _runner_call(url, "/run" if url.startswith("unix:") else urlsplit(url).path or "/run", payload, timeout)
 
 
-def _get_ok(url: str) -> bool:
+def get_ok(url: str) -> bool:
     try:
         return bool(_runner_call(url, "/health", None, 1.5).get("ok"))
     except Exception:

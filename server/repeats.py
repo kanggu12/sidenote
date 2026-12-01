@@ -187,15 +187,6 @@ class _Search:
         return score
 
 
-def _ncc(image: np.ndarray, tmpl: np.ndarray) -> tuple[float, int, int]:
-    """The best normalized cross-correlation of `tmpl` anywhere inside `image`, and where: (score, x, y)."""
-    score = _Search(image, [(0, tmpl)]).ncc_map(tmpl)
-    if score is None:
-        return 0.0, 0, 0
-    y, x = divmod(int(np.argmax(score)), score.shape[1])
-    return float(score[y, x]), x, y
-
-
 def same_picture(picture: np.ndarray, search: np.ndarray) -> tuple[bool, float]:
     """Whether `picture` (a problem's box) is found in `search`: every band that holds anything found at MATCH or
     better, all at one place, except that with four or more one may differ (an editor typed in, a cursor). Fewer

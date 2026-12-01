@@ -253,7 +253,8 @@ async def warm():
 
 async def stopped():
     print("\n[Free GPU while the agent's question is read out]")
-    from server.analyzer import FastResult, make_engines
+    from server.analyzer import FastResult
+    from server.engines import make_engines
     from server.pipeline import Hooks, Pipeline, Speed
     from server.settings import SETTINGS
     saved = dict(SETTINGS.values)

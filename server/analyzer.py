@@ -28,6 +28,7 @@ from typing import Awaitable, Callable
 
 from . import forksafe, i18n, models, telemetry
 from .heads import head_of, head_start
+from .personal import personal_data   # what may go out: no such words in a web search (server/personal.py)
 from .search import TOOLS, WebTools
 from .settings import CODE_LANGS, SETTINGS
 
@@ -1632,7 +1633,6 @@ class LocalLlmAnalyzer:
                              "tool_calls": [{"id": c["id"] or f"call_{i}", "type": "function",
                                              "function": {"name": c["name"], "arguments": _json_or_empty(c["arguments"])}}
                                             for i, c in enumerate(calls)]})
-            from .pipeline import personal_data   # here: the pipeline imports this module
             for i, c in enumerate(calls):
                 try:
                     arg = json.loads(c["arguments"] or "{}")
@@ -2310,29 +2310,3 @@ async def local_status(cfg, model: str | None = None) -> dict:
         return {**base, "missing": True, "available": ids[:20], "want": want,
                 "gpu_gb": vram, "fits": bool(vram and models.fits(vram)), **({"want_gb": size} if size else {})}
     return {**base, "ok": True}
-
-
-@dataclass
-class Engines:
-    """The engines this server can use: the local model and one cloud agent (server/agents.py); which one solves what
-    is decided per problem by the settings (server/pipeline.py)."""
-    local: object | None
-    agent: object | None
-
-
-def make_engines(cfg) -> Engines:
-    from .agents import make_agent   # here, not at the top: agents.py imports this module
-    if cfg.analyzer == "mock":
-        log.info("engines: mock local + mock agent (no network)")
-        return Engines(MockLocal(), MockAnalyzer())
-    local = LocalLlmAnalyzer(cfg) if cfg.analyzer == "local" and cfg.local_url else None
-    agent = make_agent(cfg)
-    log.info("engines: local=%s (%s) agent=%s (model %s)", "on" if local else "off", cfg.local_url if local else "-",
-             cfg.agent, cfg.agent_model or "its own default")
-    return Engines(local, agent)
-
-
-def make_analyzer(cfg):
-    """One engine for the one-shot tools (server/probe.py): the local model in local mode, else the cloud agent."""
-    e = make_engines(cfg)
-    return e.local if cfg.analyzer in ("local", "mock") and e.local is not None else e.agent

@@ -531,6 +531,24 @@ async def model_choice():
     A.CONFIG.transcriber, A.CONFIG.audio_enabled = was_tr, was_audio
 
 
+def sound_rates():
+    """The sound's rate as the capture program sends it: a whole number of 8 to 48 kHz. Any other sized the buffer by it: a
+    huge one never trimmed it and the server's memory grew with every message, 0 emptied it, and a rate changed mid-stream
+    read the old sound at the new one."""
+    print("[the sound's rate]")
+    A.STATE.__init__()
+    pcm = b"\0\0" * 1600
+    refused = [A.STATE.push_audio(pcm, sr) for sr in (10 ** 12, 0, True, "16000", 16000.0, 7999, 48001)]
+    check("a rate no speech model is given is left out, the buffer untouched",
+          not any(refused) and len(A.STATE.audio_buffer) == 0, (refused, len(A.STATE.audio_buffer)))
+    kept = A.STATE.push_audio(pcm, 16000) and A.STATE.push_audio(pcm, 16000)
+    changed = A.STATE.push_audio(b"\0\0" * 800, 8000)
+    check("...16 kHz is kept, and a rate changed mid-stream starts the buffer over at the new one",
+          kept is True and changed is True and len(A.STATE.audio_buffer) == 1600 and A.STATE.audio_sr == 8000,
+          (kept, changed, len(A.STATE.audio_buffer), A.STATE.audio_sr))
+    A.STATE.__init__()
+
+
 async def worker_follows_the_model():
     """The speech loop reads the transcriber at each pass, so the sentence being cut is not lost at a swap."""
     print("[the loop follows the choice]")
@@ -625,7 +643,8 @@ async def what_the_engines_are_told():
     check("the picking out of the question for the agent knows it too", all(x in an.EXTRACT_SPEECH for x in ("남이 물었다고 전하는 물음", "스스로 답하는 물음", "right?", "`없음`")), an.EXTRACT_SPEECH)
     check("a screen's own request has no such rule", an.SPEECH_RULE not in an.build_user_text("", 0, False, True) and an.SPEECH_RULE not in an.build_user_text("the room's sound", 0, False, True))
     # through the pipeline's own way of making what goes to the agent
-    engines = an.make_engines(A.CONFIG)
+    from server.engines import make_engines
+    engines = make_engines(A.CONFIG)
 
     async def nothing(*a, **k):
         return None
@@ -1009,6 +1028,7 @@ async def main():
     await the_speech_service_late()
     await settings_act_at_once()
     await model_choice()
+    sound_rates()
     await worker_follows_the_model()
     await worker_lets_go_of_a_replaced_model()
     await what_the_engines_are_told()

@@ -41,7 +41,8 @@ from PIL import Image  # noqa: E402
 import server.telemetry as telemetry  # noqa: E402
 import httpx2  # noqa: E402
 
-from server.analyzer import AnalysisResult, FastResult, LocalLlmAnalyzer, LocalServerError, NoFirstToken, make_engines  # noqa: E402
+from server.analyzer import AnalysisResult, FastResult, LocalLlmAnalyzer, LocalServerError, NoFirstToken  # noqa: E402
+from server.engines import make_engines  # noqa: E402
 from server.config import CONFIG  # noqa: E402
 from server.i18n import t  # noqa: E402
 from server.pipeline import Hooks, NotSent, Pipeline, Speed  # noqa: E402

@@ -530,16 +530,6 @@ class Config:
 AGENT_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "anthropic-api": "Anthropic API", "mock": "Mock agent"}
 
 
-# A shorter name for where room is short (the panel's header signal, which wrapped to two lines at 360 px with
-# "Claude Code" in it).
-AGENT_SHORT = {"claude-code": "Claude", "codex": "Codex", "anthropic-api": "API", "mock": "Mock"}
-
-
-def agent_short(provider: str) -> str:
-    """The short name for an agent ("Claude", "Codex"), or its full name when it has none."""
-    return AGENT_SHORT.get(provider) or agent_label(provider)
-
-
 def agent_label(provider: str) -> str:
     """The name an agent is shown by ("Claude Code", "Codex"), or the provider's own spelling for one not listed."""
     return AGENT_LABELS.get(provider, provider or "")

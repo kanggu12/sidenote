@@ -170,15 +170,46 @@ def _png_b64(img: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
+# The most pixels a screen may have, and how many pages a scrolled problem may bring and their pixels together: All monitors
+# of three 8K screens side by side is 100 million, a 4K screen 8.3, and the capture program's longest scroll (24,000 px,
+# sent 1000 wide) a few million. Decoded as they came, one small file of 12,000 x 12,000 took the server from 69 MB to
+# 1.2 GB and kept it, and a few capture connections could take all of the container's memory: refused before decoding
+MAX_PIXELS = 100_000_000
+MAX_PAGES = 64
+
+
+class TooLarge(ValueError):
+    """A picture past MAX_PIXELS, or too many pages with one: the picture's size for the panel's notice (0 where Pillow
+    refused it before handing its size back), or the number of pages, which no capture program of ours sends."""
+
+    def __init__(self, what: str, width: int = 0, height: int = 0, pages: int = 0):
+        super().__init__(what)
+        self.width, self.height, self.pages = width, height, pages
+
+
+def _open_bounded(raw: bytes, room: int) -> Image.Image:
+    """The picture decoded, refused (TooLarge) when it holds more than `room` pixels: its size is read from its header.
+    Past twice its own limit (179 million pixels) Pillow refuses one as it reads that header, with an error of its own,
+    which is the same refusal here."""
+    try:
+        img = Image.open(io.BytesIO(raw))
+    except Image.DecompressionBombError as exc:
+        raise TooLarge(f"a picture past Pillow's own limit ({exc})") from None
+    if img.width * img.height > room:
+        raise TooLarge(f"a picture of {img.width}x{img.height} pixels is more than any screen", img.width, img.height)
+    img.load()
+    return img
+
+
 def prepare_frame(png_bytes: bytes, max_w: int, ocr, crop_mode: str = "off",
                   extra_pngs: list[bytes] | None = None) -> Frame:
     """Decode, cap width, OCR + (optional) crop, thumbnail, hash. Runs in a thread.
 
     crop_mode: "off" | "auto" (margin trim) | "aggressive" (isolate the dominant block,
     falling back to margin trim when no block clearly dominates)."""
-    img = Image.open(io.BytesIO(png_bytes))
-    img.load()
-    img = img.convert("RGB")
+    if len(extra_pngs or ()) > MAX_PAGES:
+        raise TooLarge(f"{len(extra_pngs)} pages are more than a scrolled problem brings", pages=len(extra_pngs))
+    img = _open_bounded(png_bytes, MAX_PIXELS).convert("RGB")
     w, h = img.size
     # Faces are covered first, so the thumbnail, the change signature, the model's image and every crop are made
     # from the covered screen (faces.py: for people's portrait rights). The screen as it arrived is kept for
@@ -230,10 +261,10 @@ def prepare_frame(png_bytes: bytes, max_w: int, ocr, crop_mode: str = "off",
 
     extra_b64: list[str] = []
     extra_sig = None
+    room = 2 * MAX_PIXELS   # the pages' pixels together, each of them a screen at most
     for raw in extra_pngs or ():
-        page = Image.open(io.BytesIO(raw))
-        page.load()
-        page = page.convert("RGB")
+        page = _open_bounded(raw, min(room, MAX_PIXELS)).convert("RGB")
+        room -= page.width * page.height
         covered += _cover_faces(page)            # a scrolled page of the problem is a screen too
         if extra_sig is None:
             extra_sig = signature(page)

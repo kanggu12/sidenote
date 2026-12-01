@@ -57,16 +57,17 @@ from starlette.websockets import WebSocketState
 from . import forksafe, history as answers_log, i18n, maintenance, models, report, repeats, telemetry, terms, watchdog
 from . import agents
 from .analyzer import (LOCAL_SEEN, LoadStopped, busy_model, error_hint, error_words, local_models, local_status,
-                       main_model, make_engines)
+                       main_model)
 from .codecheck import CHECKED, RUNNER_MARK, args_lines
+from .engines import make_engines
 from .config import CONFIG, agent_label, agent_name
 from .detector import make_detector
 # The screen as the analyses take it: covered faces, the model's image, the thumbnail, the change signature (frames.py)
-from .frames import Frame, prepare_frame, window_list
+from .frames import Frame, TooLarge, prepare_frame, window_list
 # Who may talk to the server, and the headers every answer carries (guards.py)
 from .guards import LOCAL_HOSTS, PeerGuard, SecurityHeaders, origin_ok, same_origin
 # The code runner's client: over its Unix socket under compose, over HTTP with its token in a cluster (runner_client.py)
-from .runner_client import _get_ok, _post_json, run_wait_seconds
+from .runner_client import get_ok, post_json, run_wait_seconds
 # What the API's routes share: the refusals, the body read with its cap, the events stream, the replies (api_support.py)
 from .api_support import MAX_BODY, BackupResponse, EventStream, Replies, api_body, api_error, api_refused, sse
 from .gate import distance
@@ -317,7 +318,15 @@ class AppState:
         self.transcript = ""
         self.speech_epoch += 1
 
-    def push_audio(self, pcm: bytes, sr: int) -> None:
+    def push_audio(self, pcm: bytes, sr) -> bool:
+        """Sound the capture program sent, kept for the live line and the sentences; False for a rate no speech model is
+        given, a whole number of 8 to 48 kHz only (the capture program sends 16000). A huge one never trimmed the buffer,
+        and the server's memory grew with every message; 0 emptied it."""
+        if isinstance(sr, bool) or not isinstance(sr, int) or not 8000 <= sr <= 48000:
+            return False
+        if sr != self.audio_sr and self.audio_buffer:
+            # another rate mid-stream: what was kept at the old one is not read at the new one, one rate a buffer
+            self.reset_speech()
         self.audio_sr = sr
         self.audio_total += len(pcm)
         self.last_audio_ts = time.time()
@@ -327,6 +336,7 @@ class AppState:
         overflow = len(self.audio_buffer) - max_bytes
         if overflow > 0:
             del self.audio_buffer[:overflow]
+        return True
 
     def window_pcm(self) -> bytes:
         """The live-transcript window: the most recent transcript_window_sec of audio."""
@@ -698,7 +708,7 @@ async def check_runner() -> bool:
     """Ask the runner's /health; tell the panels when it went down or came back."""
     ok = False
     if CONFIG.runner_url:
-        ok = await asyncio.get_running_loop().run_in_executor(None, _get_ok, CONFIG.runner_url)
+        ok = await asyncio.get_running_loop().run_in_executor(None, get_ok, CONFIG.runner_url)
     if ok != STATE.runner_ok:
         STATE.runner_ok = ok
         log.info("code runner %s", "answers" if ok else "does not answer")
@@ -761,7 +771,7 @@ async def run_code(seq, lang: str, code: str, stdin: str, reply=None) -> None:
         # what went in as well as the code: a run found wrong could not be told from the record
         telemetry.event("run", id=seq, lang=lang, bytes=len(code), stdin_chars=len(stdin or ""),
                         stdin_lines=len((stdin or "").splitlines()), laid_out=(stdin or "") != typed)
-        res = await loop.run_in_executor(None, _post_json, CONFIG.runner_url, payload, run_wait_seconds())
+        res = await loop.run_in_executor(None, post_json, CONFIG.runner_url, payload, run_wait_seconds())
         if res.get("busy"):
             await fail(t(RUN_BUSY))
             return
@@ -807,7 +817,7 @@ async def runner_exec(lang: str, code: str, stdin: str | list) -> dict:
     try:
         payload = {"lang": lang, "code": code, "timeout": CONFIG.runner_timeout,
                    **({"stdins": stdin} if isinstance(stdin, list) else {"stdin": stdin or ""})}
-        res = await asyncio.get_running_loop().run_in_executor(None, _post_json, CONFIG.runner_url, payload,
+        res = await asyncio.get_running_loop().run_in_executor(None, post_json, CONFIG.runner_url, payload,
                                                                 run_wait_seconds(len(stdin) if isinstance(stdin, list) else 1))
         if res.get("busy"):
             return {"error": t(RUN_BUSY)}
@@ -957,7 +967,7 @@ def usage_fields(result) -> dict:
             "tokens_out": u.get("output_tokens"), "cost_usd": result.cost_usd, "model": result.model}
 
 
-ENGINES = None    # analyzer.Engines, set at start
+ENGINES = None    # engines.Engines, set at start
 PIPELINE: Pipeline | None = None
 
 
@@ -1156,6 +1166,7 @@ async def agent_failed(exc: Exception) -> None:
 # What the GPU is doing, for the chart on the panel's local model row: the llm container, which has the GPU, writes one
 # line of nvidia-smi every two seconds to a volume this one reads (compose.yaml). With no such file (a host install,
 # where nothing writes it) the GPU's own tools are asked (server/hardware.py); with neither, no chart.
+# SIDENOTE_GPU_STAT names another file, for a setup of one's own: compose's volume is the one here
 GPU_STAT = os.environ.get("SIDENOTE_GPU_STAT", "/gpu/now.csv")
 
 
@@ -3816,6 +3827,9 @@ def create_app() -> FastAPI:
                         await aclose()
                     except Exception:
                         pass
+            # the history's write-ahead log into its file, the last thing written: on the history's own thread, after the
+            # writes still queued there (run on this one, the writes after it filled the log again)
+            await asyncio.get_running_loop().run_in_executor(HISTORY_WRITES, HISTORY.checkpoint)
 
     app = FastAPI(title="sidenote", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(SecurityHeaders)
@@ -4022,7 +4036,21 @@ def create_app() -> FastAPI:
                         png = base64.b64decode(data["data"])
                         extra = [base64.b64decode(x) for x in data.get("extra") or ()]
                         return prepare_frame(png, CONFIG.max_image_width, ocr, CONFIG.crop, extra)
-                    prepared = await loop.run_in_executor(None, prepare)
+                    try:
+                        prepared = await loop.run_in_executor(None, prepare)
+                    except TooLarge as big:
+                        # past any screen (All monitors with --max-width raised, or no capture program of ours): said
+                        # once a minute, in the log and on the panels, where every such frame wrote a traceback and the
+                        # panel showed nothing new without a word
+                        if time.monotonic() - me.get("said_big", -1e9) > 60:
+                            me["said_big"] = time.monotonic()
+                            log.warning("ingest: a screen left out (%s)", big)
+                            # the pages' count is no setting of the capture program's: the log alone says it
+                            if big.width:
+                                await notice(t("A screen too large was left out ({w}×{h}): lower --max-width", w=big.width, h=big.height), "warn")
+                            elif not big.pages:
+                                await notice(t("A screen too large was left out: lower --max-width"), "warn")
+                        return
                     prepared.windows = window_list(data.get("windows"))
                     if not STATE.screen_on or STATE.screen_epoch != epoch:
                         return   # switched off while this screen was being prepared: never analyze it
@@ -4034,10 +4062,11 @@ def create_app() -> FastAPI:
                     counts["frame"] += 1
                     await note_capture()
                 elif kind == "audio":
-                    STATE.push_audio(base64.b64decode(data["data"]), int(data.get("sr", 16000)))
-                    STATE.last_audio_ts = time.time()
-                    counts["audio"] += 1
-                    await note_capture()
+                    # a rate no speech model is given is left out (push_audio): it is no sound of this capture's
+                    if STATE.push_audio(base64.b64decode(data["data"]), data.get("sr", 16000)):
+                        STATE.last_audio_ts = time.time()
+                        counts["audio"] += 1
+                        await note_capture()
                 elif kind == "capture_set":
                     # The capture program's own tray switches: the same as the panel's, so every panel is told
                     # (capture_status) and the program gets them back as control. Ignored before, the tray's

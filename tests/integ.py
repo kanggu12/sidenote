@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from PIL import Image, ImageDraw  # noqa: E402
 
 from server import heads  # noqa: E402
-from server.analyzer import make_engines  # noqa: E402
+from server.engines import make_engines  # noqa: E402
 from server.config import CONFIG  # noqa: E402
 from server.pipeline import Hooks, NotSent, Pipeline, answer_code, check_code, checkable  # noqa: E402
 from server.settings import Settings  # noqa: E402
@@ -494,6 +494,17 @@ async def test_claude_knobs():
               all(forged.get(k) == forged.defs[k].default for k in ("local_model", "local_busy_model", "monitor"))
               and fine.get("local_model") == "hf.co/user/model:Q4_K_M" and fine.get("monitor") == 2,
               str([(k, forged.get(k), fine.get(k)) for k in ("local_model", "local_busy_model", "monitor")]))
+        # JSON that is no object is no settings file: the defaults stay, where reading it ended the server's start
+        others = []
+        for text in ("null", "[]", '"x"', "3"):
+            f.write_text(text)
+            odd = Settings(f)
+            try:
+                odd.load()
+                others.append(odd.values == {k: s.default for k, s in odd.defs.items()})
+            except Exception as exc:
+                others.append(repr(exc)[:60])
+        check("a settings file of JSON that is no object leaves the defaults, and the server starts", others == [True] * 4, str(others))
     bad, _ = SETTINGS.set("agent_model_name", "gpt-made-up")
     check("a model not on the list is refused", not bad, "accepted")
     pipe, _ = make_pipeline()
@@ -1117,7 +1128,7 @@ async def test_crop_placement():
     finally:
         SETTINGS.values.update(agent_mode="off", agent_payload="crop")
 
-    from server.pipeline import personal_data
+    from server.personal import personal_data
     shaped = ["900101-1234567", "주민번호 900101-1234567입니다", "900101 1234567", "900101 - 1234567", "010-9876-5432",
               "내 번호 010-1234-5678이야", "01098765432", "01098765432로 연락", "010 2345 6789", "010 - 1234 - 5678",
               "(010) 1234-5678", "(010)1234-5678", "010–1234–5678", "010－1234－5678", "+82 10 1234 5678", "+82-10-1234-5678",
@@ -3364,7 +3375,7 @@ async def test_run_args():
         got = args_lines(given)
         check(f"laid out one argument a line: {given[:34]!r}", got == want, repr(got))
     sent, replies, events = [], [], []
-    plain_post, plain_event, plain_cfg = app_mod._post_json, telemetry.event, app_mod.CONFIG
+    plain_post, plain_event, plain_cfg = app_mod.post_json, telemetry.event, app_mod.CONFIG
 
     def post(url, payload, timeout):
         sent.append(payload)
@@ -3372,7 +3383,7 @@ async def test_run_args():
 
     async def reply(msg):
         replies.append(msg)
-    app_mod._post_json = post
+    app_mod.post_json = post
     telemetry.event = lambda name, **f: events.append((name, f))
     app_mod.CONFIG = dataclasses.replace(plain_cfg, runner_url="unix:///nowhere.sock")
     runner = ("import sys\n\ndef solution(m):\n    return len(m)\n\n\nif __name__ == \"__main__\":\n"
@@ -3383,7 +3394,7 @@ async def test_run_args():
         await app_mod.run_code("r2", "python", plain, "2\n1 2\n3 4\n", reply=reply)
         await app_mod.run_code("r3", "python", runner, "", reply=reply)
     finally:
-        app_mod._post_json, telemetry.event, app_mod.CONFIG = plain_post, plain_event, plain_cfg
+        app_mod.post_json, telemetry.event, app_mod.CONFIG = plain_post, plain_event, plain_cfg
     stdin = [p["stdin"] for p in sent]
     check("a function's runner gets the matrix typed over two lines as one line", stdin[0] == "[[1, 2], [3, 4]]\n", repr(stdin))
     check("a program that reads the problem's own input gets it as it was typed", stdin[1] == "2\n1 2\n3 4\n", repr(stdin))
@@ -3392,6 +3403,37 @@ async def test_run_args():
     check("the record of a run says how much went in and whether it was laid out",
           [(r.get("stdin_lines"), r.get("laid_out")) for r in runs] == [(1, True), (3, False), (0, False)], str(runs))
     check("all three ran", [m.get("type") for m in replies].count("run_result") == 3, str(replies)[:200])
+
+
+def test_frame_limits():
+    """A picture far past any screen, or too many pages with a scrolled one, is refused before it is decoded: one small file
+    of 12,000 x 12,000 took the server from 69 MB to 1.2 GB and kept it."""
+    print("\n[a screen's size]")
+    from server.app import prepare_frame
+    from server.frames import TooLarge
+    def refused(pic, extra=None):
+        """What preparing the picture raised (TooLarge is the refusal the ingest says in a notice), or None when it was
+        taken: any other error is handed back too, and fails a check here rather than stopping the suite."""
+        try:
+            prepare_frame(pic, 1280, None, extra_pngs=extra)
+            return None
+        except Exception as exc:
+            return exc
+    told = lambda x: isinstance(x, TooLarge)
+    def png(mode, w, h):
+        buf = io.BytesIO()
+        Image.new(mode, (w, h)).save(buf, format="PNG")
+        return buf.getvalue()
+    big = png("L", 12000, 9000)        # 108 million: past All monitors of three 8K screens
+    huge = png("1", 14000, 14000)      # 196 million: past twice Pillow's own limit, which it refuses as it opens the file
+    tall = png("1", 10000, 15000)      # a page of 150 million, under the pages' 200 million together
+    tiny = png("RGB", 8, 8)
+    sized, unsized, page, pages = refused(big), refused(huge), refused(tiny, [tall]), refused(tiny, [tiny] * 65)
+    check("a picture past any screen, a page past one, or 65 pages, is refused before it is decoded; a real screen is not",
+          all(map(told, (sized, unsized, page, pages))) and refused(tiny, [tiny] * 3) is None, (sized, unsized, page, pages))
+    check("...said as the notice says it: the picture's size where it is known, the pages' count apart",
+          all(map(told, (sized, unsized, pages))) and (sized.width, sized.height) == (12000, 9000) and unsized.width == 0
+          and pages.pages == 65 and not pages.width, [vars(x) if told(x) else repr(x) for x in (sized, unsized, pages)])
 
 
 def test_face_mask():
@@ -3745,10 +3787,10 @@ def test_runner_token():
         check("/health answers without it (it says only whether the runner is clean and busy)",
               ask("/health", body=None)[0] == 200)
         app.CONFIG.runner_token = "s3cret-token"
-        check("the server sends the token with a run", app._post_json(url + "/run", {"lang": "python", "code": "print(1)"}, 5).get("ok") is True)
+        check("the server sends the token with a run", app.post_json(url + "/run", {"lang": "python", "code": "print(1)"}, 5).get("ok") is True)
         app.CONFIG.runner_token = ""
         try:
-            app._post_json(url + "/run", {"lang": "python", "code": "print(1)"}, 5)
+            app.post_json(url + "/run", {"lang": "python", "code": "print(1)"}, 5)
             refused = False
         except OSError as e:
             refused = "403" in str(e)
@@ -4103,6 +4145,7 @@ def _Text_title(html):
 
 async def main():
     test_settings()
+    test_frame_limits()
     test_heads()
     test_page_text()
     test_theme_tokens()

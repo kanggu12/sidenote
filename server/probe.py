@@ -16,7 +16,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .analyzer import make_analyzer
+from .engines import make_analyzer
 from .config import CONFIG
 
 

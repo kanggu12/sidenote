@@ -268,8 +268,8 @@ Korean table into one per language.
 An agent is a class in `server/agents.py` with `run(images, text, on_delta, web=False)`, which streams the answer
 through `on_delta` and returns the result. Then name it where the agents are listed:
 
-- `server/config.py`: the names `SIDENOTE_AGENT` accepts (`Config.__post_init__`), and `AGENT_LABELS` and
-  `AGENT_SHORT`, the names the panel shows.
+- `server/config.py`: the names `SIDENOTE_AGENT` accepts (`Config.__post_init__`), and `AGENT_LABELS`, the names the
+  panel shows.
 - `server/agents.py`: `make_agent()`; the class's `auth_status()` method, which tells the panel whether it is signed in
   or has its key; and `LOGIN_HINTS` and `DESKTOP_LOGIN_HINTS`, what the panel says to run to sign in.
 - For an agent with a CLI: `cmd_login` and the agent's line in `cmd_doctor` in `sidenote`, and `agent_found()` in

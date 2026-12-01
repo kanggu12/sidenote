@@ -23,7 +23,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from server import repeats as R  # noqa: E402
-from server.analyzer import FastResult, make_engines  # noqa: E402
+from server.analyzer import FastResult  # noqa: E402
+from server.engines import make_engines  # noqa: E402
 from server.config import CONFIG  # noqa: E402
 from server.pipeline import Hooks, Pipeline, Repeat, limit_until  # noqa: E402
 from server.settings import SETTINGS  # noqa: E402

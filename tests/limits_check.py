@@ -24,8 +24,8 @@ from PIL import Image  # noqa: E402
 
 from server import report  # noqa: E402
 from server.agents import AnthropicApiAgent, CodexAgent, read_claude_turn  # noqa: E402
-from server.analyzer import (FastResult, GpuPace, LocalLlmAnalyzer, LocalServerError, _json_or_empty, error_hint,  # noqa: E402
-                             make_engines)
+from server.analyzer import (FastResult, GpuPace, LocalLlmAnalyzer, LocalServerError, _json_or_empty, error_hint)  # noqa: E402
+from server.engines import make_engines  # noqa: E402
 from server.checklangs.go import _go_value  # noqa: E402
 from server.checklangs.java import _drop_public  # noqa: E402
 from server.checklangs.python import _py_decl  # noqa: E402

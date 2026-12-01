@@ -281,7 +281,23 @@ h = History(f)
 h.add(1, now, "essay", answer(1))
 h.delete(1)
 check("a store whose only answer is in Recently deleted is not a new install", h.fresh() is False)
+# As the server ends, the write-ahead log is moved into the file and cut to nothing, the answers all there: never closed,
+# it stayed beside the file at its few megabytes
+f = new_file("ends")
+h = History(f)
+for i in range(1, 30):
+    h.add(i, now, "essay", answer(i, "x" * 2000))
+wal = Path(f"{f}-wal")
+before = wal.stat().st_size if wal.exists() else 0
+try:
+    h.checkpoint()
+    after = wal.stat().st_size if wal.exists() else 0
+except AttributeError as exc:
+    after = repr(exc)
+check("as the server ends its write-ahead log goes into the file, the answers all there",
+      before > 0 and after == 0 and len(History(f).query(limit=200)) == 29, (before, after))
 none = History(None)
+none.checkpoint()   # no file: nothing to do, and no error
 check("no file, nothing to delete or put back", none.delete(1) is None and none.restore(1) is None and none.purge() == []
       and none.purge(1) == [] and none.deleted_count() == 0 and none.deleted_list() == [] and none.deleted_get(1) is None
       and none.deleted_ids() == [])

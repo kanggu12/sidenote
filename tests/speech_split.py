@@ -323,8 +323,17 @@ def main() -> int:
         later._ask("POST", "/transcribe", None, params={"sr": "not a rate"}, content=PCM)
     refusals = sum("refused" in line for line in LOGGED.lines) - refused_before
     check("a service that refuses every call is said so once a minute", refusals == 1, refusals)
+    # a sentence as long as the server cuts one (SIDENOTE_UTTER_MAX, 90 s) is heard: a minute refused it, and the server read
+    # the refusal as nothing heard. Past the longest the server sends, refused
+    long_one = httpx2.post(f"{url}/transcribe", params={"sr": 16000}, content=b"\0\0" * 16000 * 90, trust_env=False, timeout=30)
     big = httpx2.post(f"{url}/transcribe", params={"sr": 16000}, content=b"\0" * (S.MAX_BODY + 2), trust_env=False)
-    check("more than a minute of sound is refused", big.status_code == 413, big.status_code)
+    check("a sentence of 90 s, the longest the server cuts, is heard; more than the server ever sends is refused",
+          long_one.status_code == 200 and big.status_code == 413, (long_one.status_code, big.status_code))
+    # ...measured at the sound's own rate: 40 s at 48 kHz is three times the bytes of 40 s at 16 kHz, and was refused
+    fast = httpx2.post(f"{url}/transcribe", params={"sr": 48000}, content=b"\0\0" * 48000 * 40, trust_env=False, timeout=30)
+    odd = httpx2.post(f"{url}/transcribe", params={"sr": 96000}, content=PCM, trust_env=False)
+    check("...at the sound's own rate (40 s at 48 kHz heard), and a rate the server never takes refused",
+          fast.status_code == 200 and odd.status_code == 400, (fast.status_code, odd.status_code))
     check("nothing heard is written to the log, here or by the model's own lines",
           not any(HEARD in line for line in LOGGED.lines), [line for line in LOGGED.lines if HEARD in line][:2])
     server.should_exit = True

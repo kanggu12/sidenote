@@ -439,6 +439,18 @@ class History:
                 self._heard_bytes = self._heard_sum()
         return gone
 
+    def checkpoint(self) -> None:
+        """What SQLite's write-ahead log holds moved into the file, and the log cut to nothing, as the server ends. The
+        connection stays open (a test's next server in the same process reads on). Never closed, the log stayed beside the
+        file at a few megabytes, often more than the file itself, days after the last write."""
+        with self._lock:
+            if self._db is None:
+                return
+            try:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error as exc:
+                log.warning("history: the write-ahead log was not moved into the file (%s)", exc)
+
     @_read(False)
     def fresh(self) -> bool:
         """Whether no answer has been kept yet: a new install, as far as this store can tell. False with no store (no data

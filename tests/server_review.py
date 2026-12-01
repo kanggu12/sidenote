@@ -31,6 +31,7 @@ import base64
 import contextlib
 import io
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -48,7 +49,8 @@ sys.path.insert(0, str(ROOT))
 from PIL import Image, ImageDraw  # noqa: E402
 
 import server.analyzer as an  # noqa: E402
-from server.analyzer import Engines, FastResult, LoadStopped, LocalLlmAnalyzer, make_engines  # noqa: E402
+from server.analyzer import FastResult, LoadStopped, LocalLlmAnalyzer  # noqa: E402
+from server.engines import Engines, make_engines  # noqa: E402
 from server.config import CONFIG  # noqa: E402
 from server.heads import head_of  # noqa: E402
 from server.pipeline import Hooks, Pipeline  # noqa: E402
@@ -1008,11 +1010,63 @@ def gap():
                       at("cases", 2) is None and at("text", 2) is not None, f"marks {marks}")
 
 
+class Lines(logging.Handler):
+    """The log's lines as they are written, to wait for one."""
+
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+    def wait(self, pred, timeout=20):
+        end = time.time() + timeout
+        while time.time() < end:
+            for line in list(self.lines):
+                if pred(line):
+                    return line
+            time.sleep(0.05)
+        return None
+
+
+def big():
+    """A picture past any screen is left out with a notice once a minute: with its size, or without one where Pillow
+    refused it as it opened the file (that refusal ended in a traceback for every frame and no notice); a count of pages no
+    capture program of ours sends is in the log alone (its notice pointed at --max-width, which does not change it)."""
+    print("\n[14 a picture past any screen]")
+    def pic(mode, w, h):
+        buf = io.BytesIO()
+        Image.new(mode, (w, h)).save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode()
+    said = lambda n, p: [m.get("text", "") for m in p.msgs[n:] if m.get("type") == "notice" and "--max-width" in m.get("text", "")]
+    for name, data, extra, want in (("with its size", pic("L", 12000, 9000), None, "12000×9000"),
+                                    ("past Pillow's own limit, without a size", pic("1", 14000, 14000), None, "--max-width"),
+                                    ("65 pages", png_b64(), [png_b64()] * 65, None)):
+        with server() as (A, c, p, ws, pws):     # a capture connection of its own: the notice is once a minute on each
+            n = len(p.msgs)
+            heard = Lines()
+            logging.getLogger("sidenote.app").addHandler(heard)
+            try:
+                ws.send_text(frame_msg(data, extra))
+                if want:
+                    got = p.wait(lambda m: m.get("type") == "notice" and want in m.get("text", ""), after=n, timeout=20)
+                    check(f"a picture past any screen is left out with a notice, {name}",
+                          got is not None and "?" not in got.get("text", ""), said(n, p))
+                else:
+                    # the frame handled, as its line in the log says, and then no notice: not one that never came yet
+                    left = heard.wait(lambda line: "left out" in line, timeout=20)
+                    time.sleep(1)
+                    check("...and 65 pages are left out with a log line, no notice about --max-width",
+                          bool(left) and "65 pages" in left and not said(n, p), [left, said(n, p)])
+            finally:
+                logging.getLogger("sidenote.app").removeHandler(heard)
+
 async def main():
     only = set(sys.argv[1:])
     runs = [("handoff", handoff), ("misfile", misfile), ("voice", voice), ("brake", brake), ("slots", slots),
             ("remark", remark), ("region", region), ("pages", pages), ("shared", shared), ("release", release), ("starting", starting),
-            ("gpu", gpu), ("presses", presses), ("gap", gap)]
+            ("gpu", gpu), ("presses", presses), ("gap", gap), ("big", big)]
     for name, fn in runs:
         if only and name not in only:
             continue

@@ -192,6 +192,9 @@ services:
       SIDENOTE_WHISPER_LIVE_MODEL: ${SIDENOTE_WHISPER_LIVE_MODEL-}
       SIDENOTE_WHISPER_COMPUTE: ${SIDENOTE_WHISPER_COMPUTE-}
       SIDENOTE_WHISPER_THREADS: ${SIDENOTE_WHISPER_THREADS-}
+      # the longest sentence the server cuts, and its live line's window: the longest sound the service takes (MAX_BODY)
+      SIDENOTE_UTTER_MAX: ${SIDENOTE_UTTER_MAX-}
+      SIDENOTE_TRANSCRIPT_WINDOW: ${SIDENOTE_TRANSCRIPT_WINDOW-}
       # and the guide's for no internet (docs/air-gapped.md): the models are the bundle's, and none is asked for
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE-}
       # The decoder's own pool is capped in code (SIDENOTE_WHISPER_THREADS); these cap the libraries under it and stop

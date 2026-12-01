@@ -300,7 +300,7 @@ def stand_in_ollama(fail=False):
 
 async def downloads():
     import server.app as A
-    from server.analyzer import Engines
+    from server.engines import Engines
     told = []
 
     async def broadcast(msg):

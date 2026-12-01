@@ -66,7 +66,11 @@ _STATE: dict = {"tr": NullTranscriber(), "wanted": "", "loading": "", "error": "
 # wanted and answers at once; a load held in a request for minutes (a first download) outlived the client's wait, and
 # several requests waiting on each other's loads took locks that were hard to follow
 _WAKE = threading.Event()
-MAX_BODY = 16000 * 2 * 60   # a minute of 16 kHz 16-bit sound: the server sends a sentence, or the live line's window
+# The longest sound the server sends, in 16 kHz 16-bit: a sentence, which it closes at SIDENOTE_UTTER_MAX (90 s) at most, or
+# the live line's window, and ten seconds over for a sentence's edges. A minute refused the sentences of 60 to 90 s, and the
+# server's speech loop read the refusal as nothing heard: a problem read aloud at length was lost without a word
+MAX_SEC = max(CONFIG.utter_max_sec, CONFIG.transcript_window_sec) + 10
+MAX_BODY = int(16000 * 2 * MAX_SEC)   # at the capture program's 16 kHz; a body is measured at its own rate (_pcm)
 SETTLE_WAIT = 1800.0        # how long a server of 0.14.1 is answered for its load at most: as long as its own wait (_settled)
 
 
@@ -88,13 +92,17 @@ def _status_now() -> dict:
             "error": _STATE["error"], "failed": _STATE["failed"]}
 
 
-async def _pcm(request: Request) -> bytes:
-    """The sound in the body, refused past a minute: no sentence is that long, and the body is read whole."""
-    if int(request.headers.get("content-length") or 0) > MAX_BODY:
-        raise HTTPException(413, "more than a minute of sound")
+async def _pcm(request: Request, sr: int) -> bytes:
+    """The sound in the body, refused past the longest the server sends (MAX_SEC) at its own rate `sr`, which is one the
+    server takes (8 to 48 kHz): measured at 16 kHz, a sentence of 40 s at 48 kHz was refused. The body is read whole."""
+    if not 8000 <= sr <= 48000:
+        raise HTTPException(400, "not a rate of 8 to 48 kHz")
+    room = int(sr * 2 * MAX_SEC)
+    if int(request.headers.get("content-length") or 0) > room:
+        raise HTTPException(413, f"more than {MAX_SEC:.0f} s of sound")
     body = await request.body()
-    if len(body) > MAX_BODY:
-        raise HTTPException(413, "more than a minute of sound")
+    if len(body) > room:
+        raise HTTPException(413, f"more than {MAX_SEC:.0f} s of sound")
     return body
 
 
@@ -233,7 +241,7 @@ threading.Thread(target=_loader, name="speech-loader", daemon=True).start()
 
 @app.post("/segments")
 async def segments(request: Request, sr: int = 16000) -> dict:
-    pcm = await _pcm(request)
+    pcm = await _pcm(request, sr)
     tr = _loaded()
 
     def work():
@@ -244,7 +252,7 @@ async def segments(request: Request, sr: int = 16000) -> dict:
 
 @app.post("/transcribe")
 async def transcribe(request: Request, sr: int = 16000, live: int = 0) -> dict:
-    pcm = await _pcm(request)
+    pcm = await _pcm(request, sr)
     tr = _loaded()
 
     def work():

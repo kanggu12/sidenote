@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import forksafe                                      # every child process is started through its guard
+from . import telemetry                                     # the log folder, where ./sidenote up leaves the account's name
 from .config import AGENT_LABELS as LABELS, agent_label as label   # the names the panel shows, kept beside the config
 from .analyzer import (INDEPENDENCE_NOTE, SYSTEM_PROMPT, AnalysisResult, OnDelta, build_user_text, in_answer_language,
                        estimate_cost, image_blocks)
@@ -332,6 +333,15 @@ class ClaudeCodeSession:
         self._cost_so_far = 0.0
         if p and p.returncode is None:
             kill_group(p)
+        if p and p.stdin is not None:
+            # The end of its input pipe, read here: a CLI killed with a request half written (an analysis superseded as
+            # it was sent) leaves "Broken pipe" on a future nothing waits for, and asyncio wrote it to the log as an
+            # error ("Future exception was never retrieved")
+            try:
+                closing = asyncio.get_running_loop().create_task(p.stdin.wait_closed())
+            except RuntimeError:   # no loop running: nothing will be left waiting either
+                return
+            closing.add_done_callback(lambda f: f.cancelled() or f.exception())
 
     def retire(self) -> None:
         """End this process for the next turn to start a new one (the model or the effort changed). A turn being
@@ -809,11 +819,14 @@ def login_file(provider: str) -> Path | None:
     return home().joinpath(*parts) if parts else None
 
 
-_ACCOUNT_FILE = "/data/logs/.account.json"   # what ./sidenote up copies out of ~/.claude.json: that file is not mounted here
+# what ./sidenote up copies out of ~/.claude.json into the log folder: that file is not mounted here. In the folder this server
+# writes its logs to (the container's /data/logs), where it named one folder for every install
+_ACCOUNT_FILE = str(Path(telemetry.LOG_DIR or "/data/logs") / ".account.json")
 # The PC's Claude Code keeps a copy of ~/.claude.json in ~/.claude/backups each time it writes that file, every minute or two while it
 # is used, and compose.yaml mounts that folder here read-only. Its newest copy says who is signed in now: the copy ./sidenote up made
 # still named the account of the last start after a sign-in as another account. A folder, not the file: Claude Code
 # replaces ~/.claude.json rather than writing into it, and a file mounted on its own would have stayed the old one.
+# SIDENOTE_CLAUDE_BACKUPS names another folder, for a setup of one's own: compose mounts it here
 _BACKUPS = os.environ.get("SIDENOTE_CLAUDE_BACKUPS", "/host/claude-backups")
 
 

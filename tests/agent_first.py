@@ -37,7 +37,8 @@ sys.path.insert(0, str(ROOT))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from server.analyzer import AnalysisResult, FastResult, LocalLlmAnalyzer, make_engines  # noqa: E402
+from server.analyzer import AnalysisResult, FastResult, LocalLlmAnalyzer  # noqa: E402
+from server.engines import make_engines  # noqa: E402
 from server.config import CONFIG  # noqa: E402
 from server.pipeline import Hooks, Pipeline  # noqa: E402
 from server.settings import SETTINGS, Settings  # noqa: E402
@@ -613,7 +614,45 @@ def continuation():
         SETTINGS.values.update(saved)
 
 
+async def killed_mid_request():
+    """A CLI killed with a request half written (an analysis superseded as it was sent) leaves no "Future exception was
+    never retrieved" in the log: its input pipe's "Broken pipe" is read where it is killed."""
+    import gc
+    import logging
+    from server.agents import ClaudeCodeSession
+    print("\n[a CLI killed mid-request]")
+
+    class Caught(logging.Handler):
+        def __init__(self):
+            super().__init__(logging.ERROR)
+            self.lines = []
+
+        def emit(self, record):
+            self.lines.append(record.getMessage())
+    caught = Caught()
+    logging.getLogger("asyncio").addHandler(caught)
+    # a program that never reads what it is sent, as a CLI still starting: the request fills the pipe and the write waits
+    proc = await asyncio.create_subprocess_exec("sleep", "30", stdin=asyncio.subprocess.PIPE, start_new_session=True)
+    session = ClaudeCodeSession.__new__(ClaudeCodeSession)
+    session._proc, session._turns, session._cost_so_far = proc, 0, 0.0
+    proc.stdin.write(b"x" * (1 << 20))
+    writing = asyncio.ensure_future(proc.stdin.drain())
+    await asyncio.sleep(0.2)
+    writing.cancel()                                  # superseded while it is being sent
+    await asyncio.gather(writing, return_exceptions=True)
+    session._kill()
+    await proc.wait()
+    await asyncio.sleep(0.3)
+    del proc, writing, session
+    gc.collect()
+    await asyncio.sleep(0.1)
+    logging.getLogger("asyncio").removeHandler(caught)
+    check("a CLI killed with a request half written leaves no unread error in the log",
+          not any("never retrieved" in line for line in caught.lines), caught.lines[:2])
+
+
 async def main():
+    await killed_mid_request()
     await routing()
     await spanning_box()
     await verify_spanning_box()

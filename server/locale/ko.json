@@ -335,6 +335,8 @@
  "Loading the speech model {model}: the first time it is downloaded": "음성 모델 {model} 불러오는 중 · 처음이면 내려받음",
  "The speech model {model} is ready": "음성 모델 {model} 준비됨",
  "The speech model {model} did not load: {old} stays": "음성 모델 {model} 불러오기 실패 · {old} 유지",
+ "A screen too large was left out ({w}×{h}): lower --max-width": "너무 큰 화면은 건너뜀 ({w}×{h}): --max-width 낮추기",
+ "A screen too large was left out: lower --max-width": "너무 큰 화면은 건너뜀: --max-width 낮추기",
  "Runs the code of algorithm and coding answers on the problem's examples and adds the result. Python, Java, C++, JavaScript, TypeScript, Kotlin, Go, C and Bash": "알고리즘, 코딩 답의 코드를 문제의 입출력 예로 실행해 결과를 붙임. Python, Java, C++, JavaScript, TypeScript, Kotlin, Go, C, Bash",
  "Written-out words that hold resident registration, phone, card or account numbers are not sent: the local model solves. A spoken problem sends its words only": "옮겨 적은 글에 주민등록, 전화, 카드, 계좌번호가 있으면 보내지 않고 이 PC의 모델이 풂. 음성 문제는 질문 글만 감",
  "The types 'Hard problems' hands to the agent. The local model thinks through the rest": "'어려운 문제'에서 에이전트에 넘기는 유형. 나머지는 이 PC의 모델이 생각 후 답",
