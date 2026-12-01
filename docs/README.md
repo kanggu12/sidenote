@@ -445,9 +445,9 @@ without it: any part of a device's name finds it.
 ### The capture connection
 
 **Capture connection** in the gear menu opens the panel's sheet for the capture program: the program as the server
-knows it, the way to start one, and what it is asked to do. The capture card's foot opens it too (**Manage** while one is
-connected, **Connect** while none is), as do the alert bar's **Connect**, the welcome's checklist and the tray menu's item
-of the same name. It is also the setup guide's first step.
+knows it, the way to start one, and what it is asked to do. A key of the same name at the capture card's foot opens it
+too, connected or not, as do the alert bar's, the welcome's checklist and the tray menu's item. It is also the setup
+guide's first step.
 
 <p align="center">
   <picture>
@@ -1982,9 +1982,7 @@ and the tray menu speaks Korean with `SIDENOTE_LANG=ko`. The agent is **Agent** 
 | 백업 받기 | Download a backup | **Maintenance**, **Backup** |
 | 최근 삭제 | Recently deleted | **Settings** menu, and its sheet |
 | 기록 지우기 | Clear history | **Settings** menu |
-| 캡처 연결 | Capture connection | **Settings** menu, and its sheet; the tray menu; the setup guide's first step (**Connection** in English) |
-| 연결하기 | Connect | the capture card's foot and the alert bar, with no capture program connected |
-| 연결 관리 | Manage | the capture card's foot, with a capture program connected |
+| 캡처 연결 | Capture connection | **Settings** menu, and its sheet; the capture card's foot and the alert bar; the tray menu; the setup guide's first step (**Connection** in English) |
 | 캡처 프로그램 | Capture program | **Capture connection**: its card |
 | 캡처 다시 시작 | Restart capture | **Capture connection** |
 | 끝내기 | Quit | **Capture connection** |
