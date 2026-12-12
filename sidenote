@@ -271,11 +271,14 @@ help_asked() {
 # Reading /health, the GPU and the model list all go through python3. Without it the GPU above silently counted as none
 # and `up` ended in the middle of its status with status 127 and no word of why, so it is said first. help needs nothing,
 # and neither does a command's own help.
-if ! command -v python3 >/dev/null 2>&1; then
+# Run rather than looked up: a Mac without Apple's Command Line Tools has a /usr/bin/python3 that only offers to install them
+if ! python3 -c '' >/dev/null 2>&1; then
   case "${1:-help}" in
     help|-h|--help) ;;
-    *) help_asked "$@" || die "$(L "python3 is not installed, and ./sidenote needs it to read the server's state and the GPU. Install it (on Ubuntu or Debian: sudo apt install python3) and run this again." \
-                "python3가 설치되어 있지 않습니다. ./sidenote가 서버 상태와 GPU를 읽는 데 필요합니다. 설치한 뒤(Ubuntu, Debian: sudo apt install python3) 다시 실행하세요.")" ;;
+    *) help_asked "$@" || { [ "$ON_MAC" = 0 ] || die "$(L "python3 does not run here, and ./sidenote needs it to read the server's state and the GPU. Install Apple's Command Line Tools (xcode-select --install), or Python from Homebrew or python.org, and run this again." \
+                "python3가 실행되지 않습니다. ./sidenote가 서버 상태와 GPU를 읽는 데 필요합니다. Apple의 명령어 도구(xcode-select --install)나 Homebrew 또는 python.org의 Python을 설치한 뒤 다시 실행하세요.")"
+      die "$(L "python3 is not installed, and ./sidenote needs it to read the server's state and the GPU. Install it (on Ubuntu or Debian: sudo apt install python3) and run this again." \
+                "python3가 설치되어 있지 않습니다. ./sidenote가 서버 상태와 GPU를 읽는 데 필요합니다. 설치한 뒤(Ubuntu, Debian: sudo apt install python3) 다시 실행하세요.")"; } ;;
   esac
 fi
 # The capture program can run in a terminal window of its own (--console, or `capture --up` from an older desktop
@@ -1757,7 +1760,9 @@ setup_capture_here() {
   # take that for a finished environment. One that cannot run pip is made again from nothing (--clear).
   if ! "$(here_py)" -m pip --version >/dev/null 2>&1; then
     python3 -m venv --clear "$CAPTURE_VENV" && "$(here_py)" -m pip --version >/dev/null 2>&1 \
-      || die "$(L "Could not make a virtual environment with pip. Install python3-venv (on Ubuntu: sudo apt install python3-venv) and run ./sidenote setup-capture again." \
+      || die "$([ "$ON_MAC" = 1 ] && L "Could not make a virtual environment with pip. Install Python from Homebrew (brew install python) or python.org and run ./sidenote setup-capture again." \
+                  "pip가 든 가상 환경을 만들지 못했습니다. Homebrew(brew install python)나 python.org의 Python을 설치한 뒤 ./sidenote setup-capture를 다시 실행하세요." \
+                || L "Could not make a virtual environment with pip. Install python3-venv (on Ubuntu: sudo apt install python3-venv) and run ./sidenote setup-capture again." \
                   "pip가 든 가상 환경을 만들지 못했습니다. python3-venv를 설치한 뒤(Ubuntu: sudo apt install python3-venv) ./sidenote setup-capture를 다시 실행하세요.")"
   fi
   local source=()
