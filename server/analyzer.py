@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import forksafe, i18n, models, telemetry
+from .config import past_proxy
 from .heads import head_of, head_start
 from .personal import personal_data   # what may go out: no such words in a web search (server/personal.py)
 from .search import TOOLS, WebTools
@@ -1118,7 +1119,7 @@ class LocalLlmAnalyzer:
         self.fault: dict | None = None
         self.on_fault = None
         # No read timeout per chunk beyond local_timeout; connecting must be quick.
-        self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(cfg.local_timeout, connect=5.0))
+        self._client = httpx2.AsyncClient(timeout=httpx2.Timeout(cfg.local_timeout, connect=5.0), **past_proxy(cfg.local_url))
         self._timeout = httpx2.Timeout   # a request's own read timeout, where it waits less than local_timeout (_attempt)
         self._timeouts = (httpx2.TimeoutException,)
         # Everything else the client can raise for a server that is there but not answering properly.
@@ -2283,7 +2284,7 @@ async def local_models(cfg) -> list[str] | None:
     import httpx2
 
     try:
-        async with httpx2.AsyncClient(timeout=5.0) as c:
+        async with httpx2.AsyncClient(timeout=5.0, **past_proxy(cfg.local_url)) as c:
             r = await c.get(cfg.local_url + "/models")
             r.raise_for_status()
             return [m.get("id") for m in r.json().get("data", []) if m.get("id")]

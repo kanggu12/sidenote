@@ -60,7 +60,7 @@ from .analyzer import (LOCAL_SEEN, LoadStopped, busy_model, error_hint, error_wo
                        main_model)
 from .codecheck import CHECKED, RUNNER_MARK, args_lines
 from .engines import make_engines
-from .config import CONFIG, agent_label, agent_name
+from .config import CONFIG, agent_label, agent_name, past_proxy
 from .detector import make_detector
 # The screen as the analyses take it: covered faces, the model's image, the thumbnail, the change signature (frames.py)
 from .frames import Frame, TooLarge, prepare_frame, window_list
@@ -1372,7 +1372,7 @@ async def pull_model(name: str) -> None:
     await broadcast({"type": "llm_pull", **PULL})
     told = time.monotonic()
     try:
-        async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0, read=None)) as client:
+        async with httpx2.AsyncClient(timeout=httpx2.Timeout(30.0, read=None), **past_proxy(root)) as client:
             async with client.stream("POST", f"{root}/api/pull", json={"model": profile.pull, "stream": True}) as r:
                 r.raise_for_status()
                 async for line in r.aiter_lines():
@@ -1425,7 +1425,7 @@ async def local_model_rows() -> list | None:
         return None
     import httpx2
     try:
-        async with httpx2.AsyncClient(timeout=5.0) as client:
+        async with httpx2.AsyncClient(timeout=5.0, **past_proxy(CONFIG.local_url)) as client:
             tags = (await client.get(f"{ollama_root()}/api/tags")).json()
             ps = (await client.get(f"{ollama_root()}/api/ps")).json()
     except Exception:          # not answering, or not Ollama: the sheet says the list cannot be read
@@ -1445,7 +1445,7 @@ async def delete_local_model(name: str) -> tuple[str, str]:
         return t("A download is under way"), "busy"
     import httpx2
     try:
-        async with httpx2.AsyncClient(timeout=30.0) as client:
+        async with httpx2.AsyncClient(timeout=30.0, **past_proxy(CONFIG.local_url)) as client:
             r = await client.request("DELETE", f"{ollama_root()}/api/delete", json={"model": name})
             if r.status_code == 404:
                 return t("No such model"), "missing"

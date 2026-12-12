@@ -2,6 +2,7 @@
 anthropic>=1.17   # output_config (effort) on messages.stream
 httpx2>=2.14   # the local LLM backend (also pulled in by anthropic)
 truststore>=0.10     # the system's certificates for the requests made through urllib (tls.py); httpx2 pulls it in as well
+socksio>=1.0         # a SOCKS proxy in the environment (all_proxy=socks5://...): without it httpx2 refuses to start at all
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pillow>=10.0

@@ -223,12 +223,14 @@ class WebTools:
         import httpcore2  # lazy, both: only needed when search is on
         import httpx2
 
+        from .config import past_proxy
+
         self.cfg = cfg
         self._http = httpx2
         timeout = httpx2.Timeout(cfg.search_timeout, connect=4.0)
         headers = {"User-Agent": "Mozilla/5.0 (sidenote)"}
         # The search engine is the one private address this asks (the searxng container): its own client.
-        self._client = httpx2.AsyncClient(timeout=timeout, headers=headers)
+        self._client = httpx2.AsyncClient(timeout=timeout, headers=headers, **past_proxy(cfg.search_url))
         # Pages come through a pool that dials only public addresses it resolved and checked (public_backend). The
         # transport takes no backend of its own, so its pool is swapped for one built with it; integ checks the swap.
         transport = httpx2.AsyncHTTPTransport()

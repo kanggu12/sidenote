@@ -12,6 +12,25 @@ from dataclasses import dataclass, field
 
 from .i18n import t
 
+
+def past_proxy(url: str) -> dict:
+    """What an httpx2 client is made with for a server at this address: past the proxy the environment names, where the address
+    is this PC's or one of its own network (127.0.0.1, compose's llm, host.docker.internal, 192.168.0.7). Such a proxy is the way
+    out to the internet: asked for 127.0.0.1 it answered for its own machine, and the model's server "did not answer"."""
+    import ipaddress
+    import urllib.parse
+
+    import httpx2
+    try:
+        host = urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        host = ""
+    try:
+        near = ipaddress.ip_address(host).is_private          # loopback among them
+    except ValueError:                                        # a name
+        near = "." not in host or host.endswith((".internal", ".localhost", ".local"))
+    return {"transport": httpx2.AsyncHTTPTransport()} if near else {}
+
 # A setting that is empty or not a number keeps its default (with a warning in the server log):
 # one stray value in .env must not stop the server from starting.
 

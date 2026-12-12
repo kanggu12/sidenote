@@ -1713,6 +1713,7 @@ class Sender:
 
     def _ensure(self) -> websocket.WebSocket:
         if self._ws is None:
+            this_pc_past_proxy()
             ws = websocket.create_connection(self.url, max_size=None, timeout=5)
             ws.settimeout(None)   # the timeout is for connecting; a read waits as long as it takes
             # A peer gone without a word (a PC waking from sleep, a stalled WSL) would otherwise leave this socket
@@ -3076,6 +3077,15 @@ def server_up(url: str, timeout: float = 1.5) -> bool:
             return 200 <= getattr(r, "status", 200) < 400
     except Exception:
         return False
+
+
+def this_pc_past_proxy() -> None:
+    """A proxy the environment names is the way out to the internet, and websocket-client asked it for 127.0.0.1 as well: the
+    screens went to a machine that has no Sidenote. This PC is added to what is reached without it (no_proxy, the one place
+    that library reads); with no proxy named nothing is added, as a no_proxy alone has Python leave the system's own unread."""
+    if any(os.environ.get(k) or os.environ.get(k.upper()) for k in ("http_proxy", "https_proxy", "all_proxy")):
+        said = [h.strip() for h in (os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or "").split(",") if h.strip()]
+        os.environ["no_proxy"] = ",".join(said + [h for h in ("127.0.0.1", "localhost", "::1") if h not in said])
 
 
 def panel_url(server: str) -> str:
