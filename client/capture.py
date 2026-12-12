@@ -3082,6 +3082,18 @@ def pc_name() -> str:
     return re.sub(r"\.local$", "", name)[:64]
 
 
+def _mac_version() -> str:
+    """macOS's version as it tells it to programs made for it: one built before macOS 26 is told 16 by the file Python
+    reads, so that a check of its own for 26 does not trip over the jump."""
+    import subprocess
+    try:
+        said = subprocess.run(["/usr/bin/sw_vers", "-productVersion"], env={**os.environ, "SYSTEM_VERSION_COMPAT": "0"},
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return said if re.fullmatch(r"[0-9.]{2,12}", said) else ""
+
+
 def system_name(platform_name: str = sys.platform) -> str:
     """The system this program runs on, in a few words: "Windows 11", "macOS 15.1", "Linux (X11)". Windows 11 still says
     release 10, so it is told by its build (22000 and later), as Windows itself does."""
@@ -3096,7 +3108,7 @@ def system_name(platform_name: str = sys.platform) -> str:
             return "Windows Server"
         return "Windows 11" if build >= 22000 else "Windows 10" if build >= 10240 else "Windows"
     if platform_name == "darwin":
-        version = platform.mac_ver()[0]
+        version = _mac_version() or platform.mac_ver()[0]
         return f"macOS {version}" if version else "macOS"
     if platform_name.startswith("linux"):
         session = os.environ.get("XDG_SESSION_TYPE", "").strip().lower()
