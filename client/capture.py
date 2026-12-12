@@ -3789,6 +3789,29 @@ def answer_reopen(answer):
     return delegate
 
 
+def mac_menu_image(icon) -> None:
+    """macOS: the icon at the menu bar's size in points with a Retina screen's pixels under it. pystray hands over one
+    pixel a point, which the screen then draws as blocks twice as large."""
+    try:
+        import AppKit
+        import Foundation
+    except Exception:
+        return
+    side = MAC_ICON_POINTS
+
+    def draw() -> None:
+        if icon._icon_image is None:
+            held = io.BytesIO()
+            tray_image(side * 4).save(held, "png")
+            icon._icon_image = AppKit.NSImage.alloc().initWithData_(Foundation.NSData(held.getvalue()))
+            icon._icon_image.setSize_(AppKit.NSMakeSize(side, side))
+        icon._status_item.button().setImage_(icon._icon_image)
+    icon._assert_image = draw
+
+
+MAC_ICON_POINTS = 18   # what Apple's own status items are drawn at, in a bar of 22 to 37 points
+
+
 def start_tray(sender, stop: threading.Event, args):
     """The notification area icon, or None where it cannot run (no pystray, no desktop session)."""
     try:
@@ -3968,6 +3991,7 @@ def start_tray(sender, stop: threading.Event, args):
     if sys.platform == "darwin":
         # AppKit runs its loop on the main thread only: main() hands that thread to the icon and waits beside it
         icon.sidenote_main = run_icon
+        mac_menu_image(icon)
         # the app opened again while it runs, by a double-click in the Finder say: the panel, as from the menu
         icon.sidenote_reopen = answer_reopen(lambda: open_panel(icon))
     else:
