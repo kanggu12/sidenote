@@ -7432,6 +7432,7 @@ function openKeys() {
   toggleMenu(false); exportMenu(false);
   comboClose(false);   // a list stands on the page's body, over the sheet, and its arrows and Enter would still choose behind it
   keysOpener = document.activeElement;
+  if (onMac()) $("keys").querySelector(".lede").textContent = t("Off while typing or holding Control, Option or Command");
   $("keys-overlay").hidden = false;
   pageInert();
   $("keys-close").focus({ preventScroll: true });
@@ -8383,7 +8384,7 @@ function captureWays() {
                   Linux: `./Sidenote-Capture/Sidenote-Capture --server ${captureUrl()}` }[zip.sys];
   const elsewhere = step(1, t("Forward the server's port"), forward)
     + (zip.built
-      ? step(2, t("The capture program for {system}", { system: zip.sys }), `<p class="d">${link(zip)}</p>`
+      ? step(2, t("The capture program for {system}", { system: zip.sys === "macOS" ? t("macOS on Apple silicon") : zip.sys }), `<p class="d">${link(zip)}</p>`
           + `<p class="d">${t("Another system: {zip}, installed with pip on Python 3.10 or newer", { zip: link(python) })}</p>`)
         + step(3, t("Start it where it was unpacked"), cmd(start))
       : step(2, t("The capture program and Python 3.10 or newer"), `<p class="d">${link(zip)}`
@@ -8396,7 +8397,7 @@ function captureWays() {
   // one way here: a step without a number, as a list of one read "1" with no 2 after it
   return (on ? "" : `<h3 class="ways-h">${t("On the server's PC")}</h3><ol class="ways one">`
     + step("", t("In the server's terminal"), cmd("./sidenote capture")
-      + `<p class="d">${t("On Windows the desktop shortcut Sidenote Capture does the same, and starts the server first")}</p>`) + `</ol>`)
+      + (onMac() ? "" : `<p class="d">${t("On Windows the desktop shortcut Sidenote Capture does the same, and starts the server first")}</p>`)) + `</ol>`)
     + more(t("From another PC"));
 }
 // The sheet's keys: Restart capture and Quit, for a program that is connected, by the names of the tray's own items, which do
@@ -8523,7 +8524,7 @@ const setupCard = (name, st) => `<div class="setup-state" data-state="${st.s}"><
 // same rows elsewhere on the page (the setup guide and the Capture connection both hold Monitor and Skip windows)
 const rowsIn = (scope, ...keys) => keys.map(settingItem).filter(Boolean).map((i) => settingRow(i, scope)).join("");
 const setupRows = (...keys) => rowsIn("setup", ...keys);
-const onMac = () => /Mac/i.test(navigator.userAgentData?.platform || navigator.platform || "");
+const onMac = () => /Mac/i.test(navigator.userAgentData?.platform || navigator.platform || "") && !(navigator.maxTouchPoints > 1);   // an iPad says it is a Mac
 // A step's pane, as parts each drawn again only when it changed: the screen step's ages change every second, and the whole
 // pane drawn again took the picture away and back and shut an open list, which came back with its animation each second
 function setupParts(id) {
