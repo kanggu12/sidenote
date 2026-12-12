@@ -256,6 +256,16 @@ def t(text: str, **values) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), out)
 
 
+def ours(text: str) -> str:
+    """A line that names this program's icon, by the place it has on this system: a Mac has a menu bar and no tray."""
+    if sys.platform != "darwin":
+        return text
+    for tray, bar in (("tray icon", "menu bar icon"), ("from the tray", "from the menu bar"), ("트레이 아이콘", "메뉴 막대 아이콘"),
+                      ("트레이에서", "메뉴 막대에서")):
+        text = text.replace(tray, bar)
+    return text
+
+
 # --- high-pass change signature (kept in sync with server/gate.py) ---
 SIG_SIZE = (160, 120)
 SIG_BLUR = 2
@@ -3819,8 +3829,8 @@ def start_tray(sender, stop: threading.Event, args):
     except Exception as exc:
         # the package named only where it is missing and ./sidenote is there to install it: under the app a display that
         # could not be reached said to install a package it had
-        print("[tray] " + (t("No tray icon ({error}). To install it: ./sidenote setup-capture", error=type(exc).__name__)
-                           if isinstance(exc, ImportError) and BY_LAUNCHER["yes"] else t("No tray icon ({error})", error=type(exc).__name__)))
+        print("[tray] " + (ours(t("No tray icon ({error}). To install it: ./sidenote setup-capture", error=type(exc).__name__))
+                           if isinstance(exc, ImportError) and BY_LAUNCHER["yes"] else ours(t("No tray icon ({error})", error=type(exc).__name__))))
         return None
 
     url = panel_url(args.server)
@@ -3857,13 +3867,13 @@ def start_tray(sender, stop: threading.Event, args):
         webbrowser.open(url + CONNECTION_QUERY)
 
     def quit_now(icon, _item=None):
-        print("[tray] " + t("Quit from the tray."))
+        print("[tray] " + ours(t("Quit from the tray.")))
         sender.quit_by_person = True   # read at the end of main: a server this start brought up goes with it
         stop.set()
         icon.stop()
 
     def restart(icon, _item=None):
-        print("[tray] " + t("Restarting from the tray."))
+        print("[tray] " + ours(t("Restarting from the tray.")))
         sender.restart_asked = True
         stop.set()
         icon.stop()
@@ -3975,7 +3985,7 @@ def start_tray(sender, stop: threading.Event, args):
             icon.run()
         except Exception as exc:    # a desktop session that will not have it: the capture goes on
             failed.set()
-            print("[tray] " + t("Could not show the tray icon ({error})", error=f"{type(exc).__name__}: {exc}"))
+            print("[tray] " + ours(t("Could not show the tray icon ({error})", error=f"{type(exc).__name__}: {exc}")))
             try:
                 icon._mark_ready()   # pystray's own setup thread waits for this and is not a daemon
             except Exception:
@@ -3986,7 +3996,7 @@ def start_tray(sender, stop: threading.Event, args):
         icon = pystray.Icon("sidenote", tray_image(), TRAY_TITLE, menu)
         own_tray_menu(icon)
     except Exception as exc:
-        print("[tray] " + t("Could not make the tray icon ({error}); going on without it", error=f"{type(exc).__name__}: {exc}"))
+        print("[tray] " + ours(t("Could not make the tray icon ({error}); going on without it", error=f"{type(exc).__name__}: {exc}")))
         return None
     if sys.platform == "darwin":
         # AppKit runs its loop on the main thread only: main() hands that thread to the icon and waits beside it
@@ -4341,8 +4351,8 @@ def main() -> None:
     if not args.once and not guard.take(RESUME_WAIT if args.resumed else START_WAIT) \
             and os.environ.get("SIDENOTE_SUPERVISED") != "1":
         print("[main] " + t("Another capture program is already running for this server, so this one ends."))
-        print("[main] " + (t("To end the one that runs: Quit in its tray icon, or ./sidenote capture-stop in the server's terminal.")
-                           if BY_LAUNCHER["yes"] else t("To end the one that runs: Quit in its tray icon.")))
+        print("[main] " + (ours(t("To end the one that runs: Quit in its tray icon, or ./sidenote capture-stop in the server's terminal."))
+                           if BY_LAUNCHER["yes"] else ours(t("To end the one that runs: Quit in its tray icon."))))
         sys.stdout.flush()
         # Started where nothing shows those lines (the windowed program, a double click in a file manager), a second start did
         # nothing anyone could see: the panel the one that runs feeds opens, as a second start of the app or the shortcut
@@ -4397,14 +4407,14 @@ def main() -> None:
     menu = tray is not None and getattr(tray, "HAS_MENU", True)
     if os.environ.get("SIDENOTE_SUPERVISED") == "1":
         how = (t("To end it: Quit Sidenote on the panel's Capture connection.") if not menu
-               else t("To end it: Quit Sidenote in the tray icon."))
+               else ours(t("To end it: Quit Sidenote in the tray icon.")))
     else:
         how = (t("Ctrl+C to stop.") if not args.log else
-               t("To end it: Quit in the tray icon.") if not BY_LAUNCHER["yes"] and menu else
+               ours(t("To end it: Quit in the tray icon.")) if not BY_LAUNCHER["yes"] and menu else
                t("To end it: Quit on the panel's Capture connection.") if not BY_LAUNCHER["yes"] and tray is not None else
                t("Ctrl+C to stop.") if not BY_LAUNCHER["yes"] else
                t("To end it: ./sidenote capture-stop in the server's terminal.") if not menu else
-               t("To end it: Quit in the tray icon, or ./sidenote capture-stop in the server's terminal."))
+               ours(t("To end it: Quit in the tray icon, or ./sidenote capture-stop in the server's terminal.")))
     print("[main] " + t("capturing.") + " " + how)
     updater = Updater(os.path.abspath(__file__), args.server) if sender.auto_update else None
 

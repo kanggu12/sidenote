@@ -209,6 +209,8 @@ esac
 # Every message is written once in both languages, English first: `L "Server stopped." "서버를 멈췄습니다."` prints
 # the one UI_LANG picks. Functions cut out of this file by the tests need it defined as well (tests/ci_gate.py).
 L() { if [ "$UI_LANG" = ko ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+# The capture program's icon, by the place it has: a Mac has a menu bar and no tray
+if [ "$ON_MAC" = 1 ]; then TRAY="$(L "menu bar icon" "메뉴 막대 아이콘")"; else TRAY="$(L "tray icon" "트레이 아이콘")"; fi
 
 # With no NVIDIA or AMD GPU that has room for the smallest measured model, the same line wherever it comes up (llm pull,
 # install, doctor, status), and in full once in one command's output: the agent solves, the local model is not used,
@@ -608,8 +610,8 @@ capture_follow() {
   # (under set -e a /health that takes too long just after a deploy would otherwise end ./sidenote up, saying nothing)
   theirs="$(health | json '((d.get("capture") or {}).get("caps") or {}).get("code", "")' 2>/dev/null)" || return 0
   if [ -z "$theirs" ]; then
-    warn "$(L "The capture program runs old code. Press Restart capture in its tray icon once ${D}(after that it restarts by itself on a deploy)${N}" \
-              "캡처 프로그램이 예전 코드로 실행 중입니다. 트레이 아이콘에서 캡처 다시 시작을 한 번 누르세요 ${D}(그 뒤로는 배포 때 자동으로 다시 시작합니다)${N}")"
+    warn "$(L "The capture program runs old code. Press Restart capture in its $TRAY once ${D}(after that it restarts by itself on a deploy)${N}" \
+              "캡처 프로그램이 예전 코드로 실행 중입니다. ${TRAY}에서 캡처 다시 시작을 한 번 누르세요 ${D}(그 뒤로는 배포 때 자동으로 다시 시작합니다)${N}")"
   elif [ "$theirs" != "$mine" ]; then
     if curl -fsS --max-time 3 -X POST "$URL/capture/restart?quiet=1" >/dev/null 2>&1; then
       ok "$(L "The capture program restarts into the new code too, when the screen and the server are quiet" \
@@ -1766,8 +1768,8 @@ cmd_capture_here() {
   health >/dev/null || die "$(L "The server is off. Start it first with ./sidenote up, or start both with ./sidenote capture --up." \
                                   "서버가 꺼져 있습니다. ./sidenote up으로 먼저 켜거나 ./sidenote capture --up으로 함께 켜세요.")"
   # with --up the panel opens and it ends well, as on WSL (already_capturing): "start everything" finds it started
-  [ "$(capture_running)" = 0 ] || already_capturing "$up" "$(L "The capture is already running. Quit it from the tray icon or with ./sidenote capture-stop" \
-                                                              "캡처가 이미 실행 중입니다. 트레이 아이콘에서 끝내거나 ./sidenote capture-stop을 실행하세요")"
+  [ "$(capture_running)" = 0 ] || already_capturing "$up" "$(L "The capture is already running. Quit it from the $TRAY or with ./sidenote capture-stop" \
+                                                              "캡처가 이미 실행 중입니다. ${TRAY}에서 끝내거나 ./sidenote capture-stop을 실행하세요")"
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     warn "$(L "A Wayland session: the screen is read through X11 (XWayland), which may show only X11 windows. If the panel shows a blank screen, log in to an X11 session." \
               "Wayland 세션입니다: 화면을 X11(XWayland)로 읽어 X11 창만 보일 수 있습니다. 패널에 빈 화면이 보이면 X11 세션으로 로그인하세요.")"
@@ -1803,9 +1805,10 @@ cmd_capture_here() {
   local tray=1   # --no-tray: no icon, whatever the packages allow (it was said to be in the notification area)
   for a in ${opts[@]+"${opts[@]}"}; do if [ "$a" = --no-tray ]; then tray=0; fi; done
   if [ "$packages" = tray ] && [ "$tray" = 1 ]; then
-    ok "$(L "Screen and sound capture started ${D}(a tray icon, where the desktop shows them)${N}" "화면과 소리 캡처를 시작했습니다 ${D}(트레이 아이콘은 데스크톱의 알림 영역에)${N}")"
+    if [ "$ON_MAC" = 1 ]; then ok "$(L "Screen and sound capture started ${D}(its icon is in the menu bar)${N}" "화면과 소리 캡처를 시작했습니다 ${D}(아이콘은 메뉴 막대에)${N}")"
+    else ok "$(L "Screen and sound capture started ${D}(a tray icon, where the desktop shows them)${N}" "화면과 소리 캡처를 시작했습니다 ${D}(트레이 아이콘은 데스크톱의 알림 영역에)${N}")"; fi
   else
-    ok "$(L "Screen and sound capture started ${D}(no tray icon)${N}" "화면과 소리 캡처를 시작했습니다 ${D}(트레이 아이콘 없이)${N}")"
+    ok "$(L "Screen and sound capture started ${D}(no $TRAY)${N}" "화면과 소리 캡처를 시작했습니다 ${D}($TRAY 없이)${N}")"
   fi
   # a start that brought the server up ends with it (the tray's Quit Sidenote, which Linux's plain X tray has no menu for):
   # capture-stop alone left that server running
@@ -2766,7 +2769,7 @@ PY
       tray) ok "$(L "Capture packages installed" "캡처 패키지 설치됨")" ;;
       # The program runs without pystray, only with no icon: windowless it then has neither a window nor an icon.
       notray) ok "$(L "Capture packages installed" "캡처 패키지 설치됨")"
-              warn "$(L "No tray icon package (pystray): it runs without an icon (./sidenote setup-capture)" "트레이 아이콘 패키지(pystray) 없음: 아이콘 없이 실행됨 (./sidenote setup-capture)")" ;;
+              warn "$(L "No $TRAY package (pystray): it runs without an icon (./sidenote setup-capture)" "$TRAY 패키지(pystray) 없음: 아이콘 없이 실행됨 (./sidenote setup-capture)")" ;;
       *) bad "$(L "Capture packages missing (./sidenote setup-capture)" "캡처 패키지 없음 (./sidenote setup-capture)")" ;;
     esac
   else
@@ -2812,12 +2815,12 @@ ${B}Sidenote${N}: solves the problems on your screen and in its sound in real ti
     ./sidenote up             Start the server (builds the image the first time). In use, it waits until idle, then restarts
     ./sidenote up --now       Restart at once, without waiting
     ./sidenote capture        Start the screen and sound capture: in Windows Python on WSL, on this desktop on Linux or a Mac.
-                              It runs with a tray icon, and this command returns at once.
-                              To end it: Quit in the tray icon, or ./sidenote capture-stop
+                              It runs with a $TRAY, and this command returns at once.
+                              To end it: Quit in the $TRAY, or ./sidenote capture-stop
                               Options: --up (starts the server first)   --monitor 2   --list-monitors
                                     --stitch (joins a long problem as you scroll)   --no-auto-stitch (never joins by itself)
                                     (the monitor and scroll joining are also in Solver settings in the panel)
-                                    --no-audio   --audio-device "part of the device name"   --no-tray (no tray icon)
+                                    --no-audio   --audio-device "part of the device name"   --no-tray (no $TRAY)
                                     --console (runs in this terminal, Ctrl+C ends it)   --once (sends one screen and ends)
                                     --no-auto-update (does not restart itself when new code is deployed)
     ./sidenote capture-restart  Restart the capture program now, into capture.py as it is (after a deploy it restarts by itself when quiet)
@@ -2873,12 +2876,12 @@ ${B}Sidenote${N}: 화면과 소리 속 문제를 이 PC의 모델과 클라우�
     ./sidenote up             서버 시작 (처음에는 이미지 빌드). 사용 중이면 쉴 때까지 기다린 뒤 다시 시작
     ./sidenote up --now       기다리지 않고 바로 다시 시작
     ./sidenote capture        화면과 소리 캡처 시작: WSL에서는 Windows Python으로, Linux와 맥에서는 이 데스크톱에서 실행.
-                              트레이 아이콘으로 실행되고 이 명령은 바로 끝남.
-                              끝내기: 트레이 아이콘의 끝내기, 또는 ./sidenote capture-stop
+                              ${TRAY}으로 실행되고 이 명령은 바로 끝남.
+                              끝내기: ${TRAY}의 끝내기, 또는 ./sidenote capture-stop
                               옵션: --up (서버부터 시작)   --monitor 2   --list-monitors
                                     --stitch (긴 문제를 스크롤하며 이어 붙임)   --no-auto-stitch (자동으로 이어 붙이지 않음)
                                     (모니터와 스크롤 이어 붙이기는 패널의 풀이 설정에서도 변경)
-                                    --no-audio   --audio-device "장치 이름 일부"   --no-tray (트레이 아이콘 없음)
+                                    --no-audio   --audio-device "장치 이름 일부"   --no-tray ($TRAY 없음)
                                     --console (이 터미널에서 실행, Ctrl+C로 끝냄)   --once (화면 한 장만 보내고 끝냄)
                                     --no-auto-update (새 코드를 배포해도 자동으로 다시 시작하지 않음)
     ./sidenote capture-restart  캡처 프로그램을 지금의 capture.py로 바로 다시 시작 (배포 뒤에는 한가할 때 자동으로 다시 시작)

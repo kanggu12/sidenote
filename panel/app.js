@@ -3422,9 +3422,11 @@ function renderWelcome() {
           { does: agentDoes(C.mode), agent: AG(), cmd: `<code class="cmd">${LOGIN()}</code>` }),
         C.mode === "off" ? t("Off") : C.installed === false ? t("Optional") : C.ok ? t("Connected") : t("Needed")) : ""}
       ${!L && !C ? step(null, t("Solving engines"), t("Checked once the server is connected"), t("Checking")) : ""}
-      ${step(capOk, t("Capture program"), (status.desktop ? t("The Sidenote app starts it with no window; quitting it from its tray icon ends the app")
+      ${step(capOk, t("Capture program"), (status.desktop ? (onCapMac() ? t("The Sidenote app starts it with no window; quitting it from its menu bar icon ends the app")
+          : t("The Sidenote app starts it with no window; quitting it from its tray icon ends the app"))
         : whereNow() === "cluster" ? t("Runs on your PC, through the port-forward")
-        : t("{cmd} (runs with no window; quit it from its tray icon)", { cmd: "<code class=\"cmd\">./sidenote capture</code>" }))
+        : t(onCapMac() ? "{cmd} (runs with no window; quit it from its menu bar icon)" : "{cmd} (runs with no window; quit it from its tray icon)",
+          { cmd: "<code class=\"cmd\">./sidenote capture</code>" }))
         + (capOk === false ? ` <button type="button" class="btn sm" data-open-capture>${t("Capture connection")}</button>` : ""),
         // in the words of the capture card, the band and the Capture connection sheet, which say connected or not
         capOk === null ? t("Checking") : capOk ? t("Connected") : t("Not connected"))}
@@ -8247,7 +8249,7 @@ function progState(here = false) {
   const w = capture.who || {}, v = capVersion(w);
   // what its tray's Quit ends (the key on this sheet ends the program alone, captureActs): the app, the server too, or the
   // program alone
-  const ends = w.started === "app" ? t("Quit ends the app") : w.ends_server ? t("its tray's Quit Sidenote ends the server too") : t("Quit leaves the server running");
+  const ends = w.started === "app" ? t("Quit ends the app") : w.ends_server ? (onCapMac() ? t("its menu bar's Quit Sidenote ends the server too") : t("its tray's Quit Sidenote ends the server too")) : t("Quit leaves the server running");
   const since = capture.since ? `${fmtClock(capture.since * 1000)} · ${fmtAgo(Math.max(0, serverNow() - capture.since))}` : "";   // every time in the panel reads 03:15 PM
   // another release: one started from the server's checkout runs the server's code once restarted; one elsewhere is replaced
   const zip = captureZip(w.system);   // the build for the system that program runs on
@@ -8390,7 +8392,7 @@ function captureActs() {
   if (wsState !== "up" || !(capture.clients > 0)) return "";
   const w = capture.who || {}, app = w.started === "app";
   return `<div class="setup-act"><button type="button" class="btn sm" data-cap="restart" title="${t("Starts the capture program again")}">${t("Restart capture")}</button>`
-    + `<button type="button" class="btn sm" data-cap="quit" title="${app ? t("Ends Sidenote, as the tray's Quit Sidenote") : t("Ends the capture program; the server stays")}">${app ? t("Quit Sidenote") : t("Quit")}</button></div>`;
+    + `<button type="button" class="btn sm" data-cap="quit" title="${app ? (onCapMac() ? t("Ends Sidenote, as the menu bar's Quit Sidenote") : t("Ends Sidenote, as the tray's Quit Sidenote")) : t("Ends the capture program; the server stays")}">${app ? t("Quit Sidenote") : t("Quit")}</button></div>`;
 }
 // The sheet's parts, drawn as the guide's are (drawParts)
 function captureParts() {
