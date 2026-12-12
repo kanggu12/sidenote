@@ -2210,5 +2210,14 @@ if grep -qF "The models on $mine" <<<"$a_un" && ! grep -qF "the models are in th
   ok "...and uninstall says that its models stay, where they are"
 else bad "...and uninstall says that its models stay, where they are" "$(grep -F models <<<"$a_un" | tr '\n' '|')"; fi
 
+# 78. Safari unpacks a downloaded .tar.gz as it saves it: restore takes the .tar that is there when it is given the .tar.gz
+#     of the panel's command, and the .tar by its own name
+gunzip -c "$good" > "$work/unpacked.tar"
+now_logs; state; EXTRA_ENV="SIDENOTE_LANG=en" run restore "$work/unpacked.tar.gz" --yes; s_rc="$(cat "$work/rc")"; s_out="$(cat "$work/out")"; s_has="$(answer_in "$logs/history.sqlite")"
+now_logs; state; EXTRA_ENV="SIDENOTE_LANG=en" run restore "$work/unpacked.tar" --yes; s2_rc="$(cat "$work/rc")"; s2_has="$(answer_in "$logs/history.sqlite")"
+if [ "$s_rc$s2_rc" = 00 ] && [ "$s_has" = "the answer kept" ] && [ "$s2_has" = "the answer kept" ]; then
+  ok "restore takes the backup Safari unpacked, by either name"
+else bad "restore takes the backup Safari unpacked, by either name" "rc $s_rc, $s2_rc: $(tail -1 <<<"$s_out")"; fi
+
 printf '  ==== %d of %d as expected\n' "$pass" "$((pass + fail))"
 [ "$fail" = 0 ]

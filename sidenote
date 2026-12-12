@@ -2435,7 +2435,9 @@ cmd_backup() {
   ( set -C; : > "$file" ) 2>/dev/null \
     || die "$(L "$file is there already, and a backup writes over no file. Name another one." "$file 파일이 이미 있습니다. 백업은 있는 파일에 덮어쓰지 않으니 다른 이름을 적으세요.")"
   BACKUP_FILE="$file"
-  tar -czf - -C "$BACKUP_STAGE" ${held[@]+"${held[@]}"} > "$file" || die "$(L "Could not write $file" "$file 파일을 쓰지 못했습니다")"
+  # COPYFILE_DISABLE: macOS's tar writes a file's extended attributes as an entry of its own (._history.sqlite), which its
+  # own listing hides and a restore on Linux refused as a name a backup does not have
+  COPYFILE_DISABLE=1 tar -czf - -C "$BACKUP_STAGE" ${held[@]+"${held[@]}"} > "$file" || die "$(L "Could not write $file" "$file 파일을 쓰지 못했습니다")"
   BACKUP_FILE=""   # finished: it stays
   ok "$(L "Backed up: $file ($(size_of "$file"))" "백업했습니다: $file ($(size_of "$file"))")"
   echo "  $(L "It holds: " "담은 것: ")${held[*]}"
@@ -2460,7 +2462,7 @@ backup_cleanup() {   # backup's temporary files, by name, whatever ended it
 # link), none twice; sidenote-backup.txt is among them, and the history or the settings.
 backup_problem() {
   local list types n m known
-  list="$(tar -tzf "$1" 2>/dev/null)" || { L "tar cannot read it" "tar로 읽을 수 없음"; return 0; }
+  list="$(tar -tf "$1" 2>/dev/null)" || { L "tar cannot read it" "tar로 읽을 수 없음"; return 0; }
   [ -n "$list" ] || { L "it is empty" "비어 있음"; return 0; }
   while IFS= read -r n; do
     known=0
@@ -2471,7 +2473,7 @@ backup_problem() {
   if ! grep -qx 'sidenote-backup.txt' <<<"$list"; then L "it has no sidenote-backup.txt" "sidenote-backup.txt가 없음"; return 0; fi
   if ! grep -qx -e 'history.sqlite' -e '.settings.json' <<<"$list"; then L "it holds neither a history nor settings" "기록도 설정도 없음"; return 0; fi
   # the kind of each entry, the first letter of its mode as tar lists it (GNU and BSD alike): "-" for a plain file alone
-  types="$(tar -tvzf "$1" 2>/dev/null | cut -c1 | sort -u | tr -d '\n')" || types=""
+  types="$(tar -tvf "$1" 2>/dev/null | cut -c1 | sort -u | tr -d '\n')" || types=""
   if [ "$types" != "-" ]; then L "it holds a link or a folder" "링크나 폴더가 들어 있음"; return 0; fi
   return 0
 }
@@ -2506,11 +2508,13 @@ cmd_restore() {
   done
   [ -n "$file" ] || die "$usage"
   file="$(from_caller "$file")"
+  # Safari unpacks a download's outer layer as it saves it: the panel's command names a .tar.gz, and the .tar is what is there
+  if [ ! -f "$file" ] && [ -f "${file%.gz}" ]; then file="${file%.gz}"; fi
   [ -f "$file" ] || die "$(L "No such file: $file" "그런 파일이 없습니다: $file")"
   local why; why="$(backup_problem "$file")"
   [ -z "$why" ] || die "$(L "Not a Sidenote backup ($why): $file. Nothing changed." "Sidenote 백업이 아닙니다($why): $file. 바꾼 것은 없습니다.")"
   # "sidenote <version> <time>", as backup wrote it; printed to the terminal, so no control character of a file from elsewhere
-  local made; made="$(tar -xzOf "$file" sidenote-backup.txt 2>/dev/null | head -1 | LC_ALL=C tr -d '\000-\010\013-\037\177' | cut -c1-120)" || made=""
+  local made; made="$(tar -xOf "$file" sidenote-backup.txt 2>/dev/null | head -1 | LC_ALL=C tr -d '\000-\010\013-\037\177' | cut -c1-120)" || made=""
   echo "${B}$(L "Restoring" "복원합니다")${N}: $file ${D}(${made:-sidenote-backup.txt})${N}"
   echo "  $(L "It replaces the history and settings in $LOG_PATH. What is there now is kept, in a before-restore folder beside them." \
               "$LOG_PATH의 기록과 설정을 백업의 것으로 바꿉니다. 지금 있는 것은 그 옆 before-restore 폴더에 남깁니다.")"
@@ -2531,7 +2535,7 @@ cmd_restore() {
   RESTORE_TMP="$(mktemp -d "$LOG_PATH/.restore.XXXXXX")" || die "$(L "Could not make a folder in $LOG_PATH. Nothing changed." "$LOG_PATH에 폴더를 만들지 못했습니다. 바꾼 것은 없습니다.")"
   RESTORE_STOPPED=0
   trap restore_cleanup EXIT
-  tar --no-same-owner -xzf "$file" -C "$RESTORE_TMP" 2>/dev/null \
+  tar --no-same-owner -xf "$file" -C "$RESTORE_TMP" 2>/dev/null \
     || die "$(L "Could not unpack $file. Nothing changed." "$file 파일을 풀지 못했습니다. 바꾼 것은 없습니다.")"
   # What came out is what was listed, each a plain file (backup_problem read the list; this reads the files)
   local n count=0
