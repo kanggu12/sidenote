@@ -435,7 +435,7 @@ Capture options go after `./sidenote capture`:
 | `--up` | Start the server first if it is not running (what the desktop shortcut runs, with no terminal). In a terminal, a failure waits for Enter before the script ends |
 | `--no-auto-stitch` | Do not join a scrolled problem by itself |
 | `--no-auto-update` | Do not restart into new code when `./sidenote up` deploys it (by default it does, at a quiet moment) |
-| `--audio-device "part of the name"` | The device to take sound from (default: the default speaker; on a Mac, the first loopback input such as BlackHole) |
+| `--audio-device "part of the name"` | The device to take sound from (default: the default speaker; on a Mac, all the sound it plays, and with this option an input such as a microphone, which macOS asks about once) |
 
 Each option reaches the capture program as typed, so a device name with spaces goes in quotes as usual
 (`--audio-device "Realtek USB2.0 Audio"`). On Windows the options pass through cmd.exe, which would act on some

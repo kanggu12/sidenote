@@ -358,6 +358,26 @@ Tk's words; plain Tk shapes are left for a Python without Pillow. The window goe
 dealt with: taken away inside the canvas's own handling of that click, Tcl ended the program on a virtual display.
 Checked in `tests/launch_window.py`, with the colours read out of the menu so the two cannot drift apart again.
 
+### <a id="note-145"></a>145. On a Mac the screen and the sound come under one permission, and its absence is said
+
+Without Screen Recording, macOS refuses nothing: a grab returns the desktop picture with no windows on it, and the window
+list comes without titles. The capture program sent that picture as the screen, so the panel showed a working capture that
+never found a problem. Measured on CI's macOS 15 and 26:
+
+- `CGPreflightScreenCaptureAccess` keeps its first answer for the life of a process, while a process started later gets
+  the new one at once, and the grabs of the old process become right at the same moment. So the program asks through a
+  short-lived copy of itself every few seconds while it is refused, sends no screen meanwhile (`caps.screen_denied`), and
+  goes on by itself once it is allowed.
+- The sound library records inputs alone on a Mac, and refused even those: Core Audio takes blocks of 512 frames at most,
+  where the program asked for two seconds of them. The speakers' sound needed a driver that makes an input of it.
+  ScreenCaptureKit hands the Mac's own output over from macOS 13 on, at 16 kHz in one channel, under the permission the
+  screen has already, and goes on with silence while nothing plays. A source that sends nothing at all for 5 s has ended
+  without a word, and is opened again.
+- The screen's grabber keeps the size a display had when it was made, so a changed resolution or a display plugged in gave
+  a cut or stretched picture. The displays' places and sizes are compared before each grab.
+
+`tests/mac_capture.py` checks these on a Mac, and `tests/mac_app_open.py` the built app before and after the permission.
+
 ## Choosing who answers (routing, handoff, spend) and what is sent
 
 The routing as a whole, with its picture and the conditions that send a problem to the agent, is in

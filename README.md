@@ -53,8 +53,8 @@ mkdir -Force "$env:LOCALAPPDATA\Programs" | Out-Null; tar -xf "$env:TEMP\Sidenot
 & "$env:LOCALAPPDATA\Programs\Sidenote\Sidenote.exe"
 ```
 
-**macOS 14 or newer** (Apple silicon). When macOS asks for **Screen Recording**, choose **Open System Settings**, turn
-Sidenote on, then quit it from its menu bar icon and open it again.
+**macOS 14 or newer** (Apple silicon). When macOS asks for **Screen Recording**, choose **Open System Settings** and turn
+Sidenote on: the screen and the sound both come with it.
 
 ```bash
 curl -fL -o /tmp/Sidenote.zip https://github.com/kanggu12/sidenote/releases/download/v0.14.5/sidenote-server-0.14.5-macos-arm64.zip

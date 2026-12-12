@@ -226,8 +226,8 @@ for platform, environ, runs in (("win32", {}, True), ("linux", {"DISPLAY": ":0"}
           (ok_here, note))
 
 with mock.patch.object(sys, "platform", "darwin"):
-    check("on macOS the app says where Screen Recording is allowed and what plays the speaker sound to it",
-          all(w in app.capture_supported()[1] for w in ("Screen Recording", "BlackHole")), app.capture_supported())
+    check("on macOS the app says where Screen Recording is allowed and that it covers the sound too",
+          all(w in app.capture_supported()[1] for w in ("Screen Recording", "the sound this Mac plays")), app.capture_supported())
 
 print("[the PATH of an app opened from the Finder or a desktop's menu]")
 with tempfile.TemporaryDirectory() as d:

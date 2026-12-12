@@ -2523,7 +2523,8 @@ function monitorText() {
 const LANG_FULL = { ko: t("Korean"), en: t("English"), auto: t("Auto") };
 function audioState() {
   const caps = capture.caps || {};
-  const device = caps.audio_device ? escapeHtml(caps.audio_device) : "";
+  // what the Mac plays has no device of its own: the program says it by macOS's name for it
+  const device = caps.audio_device === "System audio" ? t("System audio") : caps.audio_device ? escapeHtml(caps.audio_device) : "";
   const lang = LANG_FULL[status.lang] || "";
   if (wsState !== "up" || capture.clients == null) return card("idle", t("Checking"), []);
   // No speech on the server, for one of three reasons Maintenance tells apart too (server/app.py, speech_state): its model
@@ -2549,7 +2550,8 @@ function audioState() {
   if (caps.audio === false && caps.screen_denied) return card("bad", t("Not allowed"), [], t("It comes with the screen's permission"));
   if (caps.audio === false) {
     return card("warn", t("Device error"), [[t("Device"), device || t("Not found")]],
-      t("Check the speakers and microphone, then restart the capture"));
+      // a Mac's sound comes from the system, with no device to check and nothing to restart
+      onCapMac() ? t("The Mac gave no sound · tried again every few seconds, capture.log says why") : t("Check the speakers and microphone, then restart the capture"));
   }
   if (!capture.audio_on) return card("off", t("Off"), [[t("Device"), device]], t("Turn it on to take spoken problems too"));
   const age = capture.last_audio ? serverNow() - capture.last_audio : null;
@@ -8550,7 +8552,6 @@ function setupParts(id) {
       // what was heard, or the ask to play or say something, only while it listens: off on the server, switched off or with no
       // program the card above says why nothing is heard, and asking to speak into it was a step that could not work
       ["heard", setupHeard || audioState().s === "ok" ? `<p class="setup-heard" id="setup-heard">${escapeHtml(setupHeard || t("Nothing heard yet · play a video or say something"))}</p>` : ""],
-      ["mac", onMac() ? `<p class="setup-note">${t("On a Mac, the sound of other apps comes in through a loopback input such as BlackHole (the user guide)")}</p>` : ""],
       ["rows", setupRows("voice_auto", "speech_lang")],
     ];
   }

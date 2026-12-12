@@ -55,7 +55,7 @@ has no login of its own, so keep the server off public networks.
 | `--monitor N` | capture monitor N (`--list-monitors` lists them; 0 takes all of them as one image) |
 | `--stitch` | join a long problem into one image while you scroll through it |
 | `--no-audio` | capture the screen only |
-| `--audio-device NAME` | take the sound from this device instead of the default speaker, or on a Mac instead of the first loopback input (any part of its name) |
+| `--audio-device NAME` | take the sound from this device (any part of its name) instead of the default speaker; on a Mac, from this input instead of the sound the Mac plays |
 | `--no-tray` | no icon in the notification area |
 | `--fps N` | how often the screen is looked at, per second (default 3) |
 | `--server URL` | the server's address (default `ws://127.0.0.1:8777/ingest`) |

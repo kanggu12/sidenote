@@ -92,18 +92,17 @@ jobs:
           # no server here: a command that needs one says so and ends 1 (bash 3.2 ended the script with curl's 7, no word)
           out="$(env -i HOME="$HOME" PATH=/usr/bin:/bin SIDENOTE_LANG=en /bin/bash ./sidenote open 2>&1)" && exit 1
           grep -qxF "The server is off. Run ./sidenote up first" <<<"$out"
-      - name: The sound device it records from on a Mac, a loopback input or a word on how to get one
+      - name: The packages it installed give it the sound this Mac plays, with no driver (tests/mac_capture.py hears it)
         run: |
           .venv-capture/bin/python - <<'PY'
           import sys
           sys.path.insert(0, "client")
-          import soundcard as sc
           import capture
-          try:
-              print("loopback input:", capture.mac_loopback(sc))
-          except RuntimeError as exc:
-              assert "BlackHole" in str(exc), exc
-              print("no loopback input, and it says how:", exc)
+          recorder, name = capture.mac_recorder("", 16000)
+          assert isinstance(recorder, capture.MacSound) and name == capture.MAC_SOUND_NAME, (recorder, name)
+          with recorder as rec:
+              assert len(rec.record(numframes=8000)) == 8000
+          print("half a second of", name)
           PY
 
   panel:

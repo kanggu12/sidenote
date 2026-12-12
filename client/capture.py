@@ -202,6 +202,12 @@ KO = {
         "화면이 잠겼거나 UAC 창 또는 화면 보호기가 떠 있습니다 (데스크톱 {desk}). Windows는 어떤 프로그램도 이 화면을 캡처하지 못하게 하며, 돌아오면 캡처를 이어 갑니다",
     "could not capture the screen ({error}); retrying every 2 s": "화면을 캡처하지 못했습니다 ({error}). 2초마다 다시 시도합니다",
     "capturing loopback: {device}": "루프백 캡처: {device}",
+    "capturing the sound this Mac plays": "이 Mac에서 나는 소리 캡처",
+    "no sound came for {s} s": "{s}초 동안 소리가 들어오지 않음",
+    "macOS did not answer in {s} s": "macOS가 {s}초 안에 답하지 않음",
+    "no display to read the sound beside": "소리를 읽을 디스플레이가 없음",
+    "the sound capture was stopped from macOS's menu bar: sound capture off": "macOS 메뉴 막대에서 소리 캡처를 멈춤: 소리 캡처 끔",
+    "this macOS lets no program read the speakers ({error}): looking for a loopback input": "이 macOS는 스피커 소리를 내주지 않음 ({error}): 루프백 입력을 찾음",
     "macOS does not let this program read the screen yet: allow it under Screen Recording in System Settings. It goes on by itself then":
         "macOS가 아직 화면을 읽게 해 주지 않습니다: 시스템 설정의 화면 기록에서 허용하세요. 허용하면 저절로 이어집니다",
     "macOS lets this program read the screen now": "이제 macOS가 화면을 읽게 해 줍니다",
@@ -2404,8 +2410,10 @@ def _rise(lags: list) -> tuple:
 
 
 def audio_loop(sender: Sender, stop: threading.Event, args) -> None:
+    sc = None
     try:
-        import soundcard as sc
+        if sys.platform != "darwin" or args.audio_device:   # a Mac's own sound needs no library but its own (MacSound)
+            import soundcard as sc
     except Exception as exc:   # with the thread gone, the panel went on showing sound as on
         print("[audio] " + t("Could not load the sound library, going on without sound: {error}",
                              error=f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__))   # no words of its own: its kind
@@ -2457,13 +2465,23 @@ def audio_loop(sender: Sender, stop: threading.Event, args) -> None:
         try:
             # Looked up at every open, so headphones plugged in or a device that came back are
             # picked up. Loopback of the default speaker = whatever you hear.
-            device = args.audio_device or (mac_loopback(sc) if sys.platform == "darwin" else "")
-            speaker = None if device else str(sc.default_speaker().name)
-            mic = sc.get_microphone(device or speaker, include_loopback=True)
+            speaker = None
+            if sys.platform == "darwin":
+                if may_not_record(sender):   # the same permission as the screen's: macOS has been asked for it
+                    if sender.caps.get("audio") is not False:
+                        sender.set_caps(audio=False, audio_device="")
+                    failing = True
+                    stop.wait(2.0)
+                    continue
+                source, heard = mac_recorder(args.audio_device, sr)
+            else:
+                speaker = None if args.audio_device else str(sc.default_speaker().name)
+                mic = sc.get_microphone(args.audio_device or speaker, include_loopback=True)
+                # channels=2 then downmix: WASAPI loopback records garbage in mono.
+                source, heard = mic.recorder(samplerate=sr, channels=2, blocksize=int(sr * AUDIO_BUFFER_SEC)), str(mic.name)
             # The device is open only while sound capture is on: a recorder left open but unread
-            # would hand back the sound from while it was off. channels=2 then downmix: WASAPI
-            # loopback records garbage in mono.
-            with mic.recorder(samplerate=sr, channels=2, blocksize=int(sr * AUDIO_BUFFER_SEC)) as rec:
+            # would hand back the sound from while it was off.
+            with source as rec:
                 checked, recording = time.time(), False
                 # The lag: the time since the device opened, less the sound read in that time. The device records
                 # in real time and a read hands over what it has recorded, so this is how much sound waits in the
@@ -2502,9 +2520,10 @@ def audio_loop(sender: Sender, stop: threading.Event, args) -> None:
                         window.update(lo=lo, late=late, step=0.0)
                     if not recording:   # only a device that really records counts as working
                         recording = True
-                        if failing or sender.caps.get("audio") is not True or sender.caps.get("audio_device") != str(mic.name):
-                            print("[audio] " + t("capturing loopback: {device}", device=mic.name))
-                            sender.set_caps(audio=True, audio_device=str(mic.name))
+                        if failing or sender.caps.get("audio") is not True or sender.caps.get("audio_device") != heard:
+                            print("[audio] " + (t("capturing the sound this Mac plays") if heard == MAC_SOUND_NAME
+                                                else t("capturing loopback: {device}", device=heard)))
+                            sender.set_caps(audio=True, audio_device=heard)
                         failing = False
                     mono = data.mean(axis=1) if data.ndim == 2 else data
                     pcm = (np.clip(mono, -1.0, 1.0) * 32767).astype("<i2").tobytes()
@@ -2518,6 +2537,11 @@ def audio_loop(sender: Sender, stop: threading.Event, args) -> None:
                 # line is said now, with the lag it was measured against. Left for later, it was said only once
                 # sound was back, next to a lag measured on another stretch of recording.
                 say_gaps()
+        except SoundStopped:   # the person ended it from macOS's menu bar: the switch goes off, as if pressed there
+            say_gaps()
+            print("[audio] " + t("the sound capture was stopped from macOS's menu bar: sound capture off"))
+            sender.wants["audio"] = False
+            sender.send({"type": "capture_set", "audio": False})
         except Exception as exc:
             say_gaps()   # the same for a device that broke: its count belongs to the lag measured until now
             # Unplugged, disabled, or no speaker at all: the panel shows the sound device as not
@@ -2529,9 +2553,174 @@ def audio_loop(sender: Sender, stop: threading.Event, args) -> None:
             stop.wait(3.0)
 
 
-# On macOS the sound library records inputs only, none of the speakers' sound. A loopback driver makes an input of it
-# (BlackHole, free): the sound reaches it when the output is a Multi-Output Device of the speakers and BlackHole (Audio
-# MIDI Setup). Asked again every 3 s, so one installed while this runs is picked up.
+# ---------- macOS: the sound this Mac plays ----------
+# The sound library records inputs alone there, so the speakers' sound took a driver that makes an input of it. From macOS
+# 13 the system hands it over itself, through ScreenCaptureKit and under the screen's own permission: nothing to install,
+# and the output stays what it was. `--audio-device` still names an input, a loopback driver's among them.
+MAC_SOUND_NAME = "System audio"   # what the panel's card shows for it, by macOS's own name (panel/app.js has its Korean)
+MAC_SOUND_QUIET = 5.0             # a source that sends nothing for this long, not even silence, has ended without a word
+
+
+class SoundStopped(Exception):
+    """The person stopped the capture from macOS's menu bar."""
+
+
+_MAC_SOUND = {"class": None}   # made once: the Objective-C runtime refuses a second class of one name
+
+
+def _mac_sound_class():
+    """The Objective-C object ScreenCaptureKit hands the sound to. `to` (a MacSound) is set on each one."""
+    if _MAC_SOUND["class"] is None:
+        import CoreMedia
+        import Foundation
+        import objc
+        import ScreenCaptureKit as kit
+
+        class SidenoteSound(Foundation.NSObject,
+                            protocols=[objc.protocolNamed("SCStreamOutput"), objc.protocolNamed("SCStreamDelegate")]):
+            def stream_didOutputSampleBuffer_ofType_(self, _stream, buffer, kind):
+                if kind != kit.SCStreamOutputTypeAudio:
+                    return
+                block = CoreMedia.CMSampleBufferGetDataBuffer(buffer)
+                if block is None:
+                    return
+                error, raw = CoreMedia.CMBlockBufferCopyDataBytes(block, 0, CoreMedia.CMBlockBufferGetDataLength(block), None)
+                if not error:
+                    self.to.parts.put(np.frombuffer(bytes(raw), dtype="<f4"))
+
+            def stream_didStopWithError_(self, _stream, error):
+                self.to.end(error)
+        _MAC_SOUND["class"] = SidenoteSound
+    return _MAC_SOUND["class"]
+
+
+class MacSound:
+    """What this Mac plays, as the sound library's recorder gives a device's sound: a context, and record(numframes),
+    frames by one channel. The system resamples and mixes it down, and sends silence while nothing plays."""
+
+    def __init__(self, sr: int):
+        import ScreenCaptureKit as kit
+        if not kit.SCStreamConfiguration.instancesRespondToSelector_("setCapturesAudio:"):
+            raise NotImplementedError("macOS 13")
+        self.kit, self.sr = kit, sr
+        self.parts: queue.Queue = queue.Queue()      # pieces of 20 ms as they come; None once there are no more
+        self.left = np.zeros(0, dtype="float32")     # what a read left over
+        self.stream = self.output = self.ended = None
+
+    def end(self, error) -> None:
+        """The stream ended by itself: by the person, or for a reason of macOS's (the display went, the permission)."""
+        by_person = error is not None and error.code() == getattr(self.kit, "SCStreamErrorUserStopped", -3817)
+        self.ended = SoundStopped() if by_person else RuntimeError(str(error.localizedDescription()) if error else "SCStream")
+        self.parts.put(None)
+
+    def _answer(self, ask, wait: float = 15.0):
+        """What macOS hands the completion handler given to `ask`, waited for here; its error, the last value, raised."""
+        done, got = threading.Event(), []
+
+        def handler(*values):
+            got.extend(values)
+            done.set()
+        ask(handler)
+        if not done.wait(wait):
+            raise RuntimeError(t("macOS did not answer in {s} s", s=f"{wait:g}"))
+        if got and got[-1] is not None:
+            raise RuntimeError(str(got[-1].localizedDescription()))
+        return got[0] if len(got) > 1 else None
+
+    def __enter__(self):
+        import CoreMedia
+        kit = self.kit
+        content = self._answer(lambda done: kit.SCShareableContent.
+                               getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(False, True, done))
+        displays = content.displays()
+        if not displays:
+            raise RuntimeError(t("no display to read the sound beside"))
+        # The sound is the whole Mac's whatever display is named. The smallest picture, once a second, and no output asks for it
+        wanted = kit.SCContentFilter.alloc().initWithDisplay_excludingWindows_(displays[0], [])
+        config = kit.SCStreamConfiguration.alloc().init()
+        config.setCapturesAudio_(True)
+        config.setExcludesCurrentProcessAudio_(True)
+        config.setSampleRate_(self.sr)
+        config.setChannelCount_(1)
+        config.setWidth_(2)
+        config.setHeight_(2)
+        config.setMinimumFrameInterval_(CoreMedia.CMTimeMake(1, 1))
+        self.output = _mac_sound_class().alloc().init()
+        self.output.to = self
+        self.stream = kit.SCStream.alloc().initWithFilter_configuration_delegate_(wanted, config, self.output)
+        try:
+            ok, error = self.stream.addStreamOutput_type_sampleHandlerQueue_error_(self.output, kit.SCStreamOutputTypeAudio, None, None)
+            if not ok:
+                raise RuntimeError(str(error.localizedDescription()) if error else "SCStream")
+            self._answer(self.stream.startCaptureWithCompletionHandler_)
+        except Exception:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        stream, self.stream = self.stream, None
+        if stream is not None and self.ended is None:
+            try:
+                self._answer(stream.stopCaptureWithCompletionHandler_, wait=3.0)
+            except RuntimeError:   # it ended meanwhile, or macOS is slow to say so: nothing reads it any more either way
+                pass
+
+    def record(self, numframes: int) -> np.ndarray:
+        got, n = [self.left], len(self.left)
+        while n < numframes:
+            try:
+                part = self.parts.get(timeout=MAC_SOUND_QUIET)
+            except queue.Empty:
+                raise RuntimeError(t("no sound came for {s} s", s=f"{MAC_SOUND_QUIET:g}")) from None
+            if part is None:
+                raise self.ended
+            got.append(part)
+            n += len(part)
+        whole = np.concatenate(got)
+        self.left = whole[numframes:]
+        return whole[:numframes].reshape(-1, 1)
+
+
+class _Within(threading.Event):
+    """The event soundcard's recorder waits on for its device's next block, with no limit: a device that went (a driver
+    installed again, Core Audio started again, a Mac that slept) left the sound waiting for good."""
+
+    def wait(self, timeout=None):
+        if not super().wait(MAC_SOUND_QUIET if timeout is None else timeout):
+            raise RuntimeError(t("no sound came for {s} s", s=f"{MAC_SOUND_QUIET:g}"))
+        return True
+
+
+def mac_input(name: str, sr: int) -> tuple:
+    """An input by a part of its name, through the sound library: (its recorder, its name)."""
+    import soundcard as sc
+    mic = sc.get_microphone(name, include_loopback=True)
+    # No block size of this program's: Core Audio takes none above its own (512 frames), and refused every recorder that
+    # asked for the two seconds WASAPI is given, so that no input on a Mac was ever heard
+    rec = mic.recorder(samplerate=sr, channels=min(2, mic.channels))
+    if hasattr(rec, "_record_event"):
+        rec._record_event = _Within()
+    return rec, str(mic.name)
+
+
+def mac_recorder(device: str, sr: int) -> tuple:
+    """Where a Mac's sound comes from: the input `--audio-device` names, else the sound the Mac plays, else (a macOS before
+    13, which has no such thing) a loopback driver's input. (The recorder, the name the panel shows.)"""
+    if device:
+        return mac_input(device, sr)
+    try:
+        return MacSound(sr), MAC_SOUND_NAME
+    except (ImportError, NotImplementedError, AttributeError) as exc:
+        import soundcard as sc
+        found = mac_loopback(sc)
+        print("[audio] " + t("this macOS lets no program read the speakers ({error}): looking for a loopback input", error=exc))
+        return mac_input(found, sr)
+
+
+# A loopback driver makes an input of the speakers' sound (BlackHole, free): the sound reaches it when the output is a
+# Multi-Output Device of the speakers and BlackHole (Audio MIDI Setup). Asked again every 3 s, so one installed while this
+# runs is picked up.
 MAC_LOOPBACK = ("blackhole", "loopback", "soundflower")
 
 

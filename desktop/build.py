@@ -60,16 +60,17 @@ if WINDOWS:
     CAPTURE_IMPORTS += ["mss.windows", "soundcard.mediafoundation", "pystray._win32", "tkinter", "ctypes.wintypes"]
 elif MAC:
     # pystray's menu bar icon is AppKit through PyObjC, and the capture program changes its menu on AppKit's thread
+    # and the sound the Mac plays comes through ScreenCaptureKit
     CAPTURE_IMPORTS += ["mss.darwin", "soundcard.coreaudio", "pystray._darwin", "AppKit", "Foundation", "Quartz",
-                        "objc", "PyObjCTools.AppHelper", "PyObjCTools.MachSignals"]
+                        "ScreenCaptureKit", "CoreMedia", "HIServices", "objc", "PyObjCTools.AppHelper", "PyObjCTools.MachSignals"]
 else:
     CAPTURE_IMPORTS += ["mss.linux", "soundcard.pulseaudio", "pystray._xorg", "pystray._appindicator", "pystray._gtk"]
 # What the Mac app tells macOS about itself, written into its Info.plist after PyInstaller: the menu bar icon is its
-# face, so no Dock icon, and the line macOS shows when the capture program first opens a loopback input.
+# face, so no Dock icon, and the line macOS shows when the capture program opens an input (--audio-device; the sound the Mac
+# plays comes under Screen Recording, which macOS asks for in words of its own).
 MAC_PLIST = {
     "LSUIElement": True,
-    "NSMicrophoneUsageDescription": "Sidenote listens to the speaker sound through a loopback input such as "
-                                    "BlackHole, to write down what is said.",
+    "NSMicrophoneUsageDescription": "Sidenote listens to the input chosen for it, to write down what is said.",
     "NSHighResolutionCapable": True,
 }
 
@@ -174,7 +175,7 @@ def mac_bundle(app: Path, names: dict | None = None) -> None:
 
 def mac_capture_check(exe: Path, capture_cmd: list[str] | None = None) -> None:
     """The built capture program against the built server, with its menu bar icon on: it has to connect and send a
-    screen, and end itself when the server asks it to, as its Quit does. This runs AppKit's loop on the main thread and
+    screen and the Mac's sound, and end itself when the server asks it to, as its Quit does. This runs AppKit's loop on the main thread and
     the capture beside it, which no other check reaches. `capture_cmd`: the capture program alone (Sidenote-Capture.app);
     the app's own (`exe --capture`) by default."""
     import json
@@ -205,18 +206,19 @@ def mac_capture_check(exe: Path, capture_cmd: list[str] | None = None) -> None:
         else:
             raise SystemExit("the built server did not answer /health")
         capture = subprocess.Popen([*(capture_cmd or [str(exe), "--capture"]), "--server", f"ws://127.0.0.1:{port}/ingest",
-                                    "--no-audio", "--no-auto-update"], env=env)
+                                    "--no-auto-update"], env=env)
         seen = {}
         for _ in range(120):
             seen = health().get("capture", {})
-            if seen.get("clients") and seen.get("last_frame"):
+            if seen.get("clients") and seen.get("last_frame") and seen.get("last_audio"):
                 break
             if capture.poll() is not None:
                 raise SystemExit(f"the built capture program ended with exit {capture.returncode}")
             time.sleep(0.5)
         else:
-            raise SystemExit(f"the built capture program sent no screen: {seen}")
-        print(f"the built capture program connected and sent a screen ({seen.get('info')})")
+            raise SystemExit(f"the built capture program sent no screen or no sound: {seen}")
+        print(f"the built capture program connected and sent a screen and the sound ({seen.get('info')}, "
+              f"{(seen.get('caps') or {}).get('audio_device')})")
         # Skip windows reads the window server's list (client/capture.py, _windows_mac); a list it could not read is in
         # caps as skip_limit, which stays out of them while every window can be read
         limit = (seen.get("caps") or {}).get("skip_limit", "")

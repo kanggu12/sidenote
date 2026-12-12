@@ -33,7 +33,7 @@ if sys.platform == "win32":
     PACKAGES += ["mss.windows", "soundcard", "soundcard.mediafoundation", "pystray", "pystray._win32", "tkinter"]
     LOOKED_UP = []
 elif sys.platform == "darwin":
-    PACKAGES += ["mss.darwin", "AppKit", "Quartz"]
+    PACKAGES += ["mss.darwin", "AppKit", "Quartz", "ScreenCaptureKit", "CoreMedia", "HIServices"]
 else:
     PACKAGES += ["mss.linux"]
 # The file of C declarations the speaker sound's library reads for this system as it is imported, beside the package

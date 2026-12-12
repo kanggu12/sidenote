@@ -196,6 +196,79 @@ check("...and why a Mac records no sound, the commands and the names kept", bool
       and "BlackHole" in told and "brew install blackhole-2ch" in told and "--audio-device" in told, told)
 cap.LANG = "en"
 
+# ---- a Mac's own sound: no library, the screen's permission, and two ways it ends
+cap.LANG = "en"
+
+
+class Away(Sender):
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def send(self, message):
+        self.sent.append(message)
+
+
+class MacRec:
+    """ScreenCaptureKit's recorder as the loop uses it, whose third read ends as the system ended it."""
+    def __init__(self, ends):
+        self.ends, self.n = ends, 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def record(self, numframes):
+        self.n += 1
+        time.sleep(0.01)
+        if self.n > 2:
+            raise self.ends
+        return np.zeros((numframes, 1), dtype="float32")
+
+
+real = cap.sys, cap.may_not_record, cap.mac_recorder, sys.modules.pop("soundcard", None)
+cap.sys = types.SimpleNamespace(platform="darwin", stdout=sys.stdout)
+sys.modules["soundcard"] = None            # not asked for: an import of it would fail
+refuses, opened = {"now": True}, []
+cap.may_not_record = lambda sender: refuses["now"]
+for what, ends in (("stopped by the person in macOS's menu bar", cap.SoundStopped()), ("ended by the system", RuntimeError("the display went"))):
+    opened.clear()
+    cap.mac_recorder = lambda device, sr: opened.append(device) or (MacRec(ends), cap.MAC_SOUND_NAME)
+    lines.clear()
+    sender, stop = Away(), threading.Event()
+    refuses["now"] = isinstance(ends, cap.SoundStopped)
+    t = threading.Thread(target=cap.audio_loop, args=(sender, stop, types.SimpleNamespace(audio_device=None)), daemon=True)
+    t.start()
+    if refuses["now"]:
+        time.sleep(0.3)
+        check("a Mac that keeps the screen from this program: its sound is not opened, and counts as none", not opened and sender.caps.get("audio") is False, sender.caps)
+        refuses["now"] = False
+    until = time.time() + 5
+    while time.time() < until and not (opened and (not sender.wants["audio"] or any("could not record" in x for x in lines))):
+        time.sleep(0.02)
+    if isinstance(ends, cap.SoundStopped):
+        check(f"its sound {what}: the switch goes off here and in the panel", sender.wants["audio"] is False and {"type": "capture_set", "audio": False} in sender.sent
+              and len(opened) == 1, f"{sender.sent[-2:]} {lines}")
+    else:
+        check(f"...{what}: no switch is touched, and it is tried again", sender.wants["audio"] is True and sender.caps.get("audio") is False
+              and not any(m.get("type") == "capture_set" for m in sender.sent) and any("retrying" in x for x in lines), lines)
+    stop.set()
+    t.join(timeout=5)
+cap.MAC_SOUND_QUIET = 0.05
+quiet = cap._Within()
+try:
+    quiet.wait()
+    got = "waited"
+except RuntimeError as exc:
+    got = str(exc)
+quiet.set()
+check("an input whose device went ends its read, where it would wait for ever; one that answers does not", "no sound came" in got and quiet.wait() is True, got)
+check("on a Mac the icon is the menu bar's, in either language", cap.ours("No tray icon") == "No menu bar icon" and "메뉴 막대" in cap.ours("트레이 아이콘 없음"))
+cap.sys, cap.may_not_record, cap.mac_recorder = real[:3]
+check("...and the tray's elsewhere", cap.ours("No tray icon") == "No tray icon")
+
 print(f"\n==== {len(OK)} of {len(OK) + len(BAD)} as expected")
 if BAD:
     print("FAILURES: " + ", ".join(BAD))

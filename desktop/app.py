@@ -586,11 +586,9 @@ def capture_supported() -> tuple[bool, str]:
     if sys.platform == "win32":
         return True, ""
     if sys.platform == "darwin":
-        # macOS asks for Screen Recording at the first capture, and plays the speakers to no program: a loopback
-        # input such as BlackHole is what the capture program listens to (client/capture.py, mac_loopback)
-        return True, ("macOS asks once for Screen Recording for Sidenote: allow it in System Settings, then quit "
-                      "Sidenote from its menu bar icon and open it again. For the speaker sound, install a loopback "
-                      "input such as BlackHole and send the sound to it.")
+        # macOS asks for Screen Recording at the first capture, which covers the speakers' sound too (client/capture.py, MacSound)
+        return True, ("macOS asks once for Screen Recording for Sidenote: allowed in System Settings, it covers the screen "
+                      "and the sound this Mac plays.")
     if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
         if os.environ.get("WAYLAND_DISPLAY"):
             return True, ("This is a Wayland session: the screen is read through X11 (XWayland), which may show only "
@@ -963,7 +961,7 @@ def python_c(code: str, argv: list[str]) -> int:
 # out shows up here rather than at the first screen.
 SERVER_PACKAGES = ("fastapi", "uvicorn", "websockets", "httpx2", "anthropic", "numpy", "PIL", "onnxruntime",
                    "faster_whisper")
-CAPTURE_PACKAGES = ("mss", "soundcard", "pystray", "websocket")
+CAPTURE_PACKAGES = ("mss", "soundcard", "pystray", "websocket") + (("ScreenCaptureKit", "CoreMedia", "HIServices") if sys.platform == "darwin" else ())
 
 
 def sound_header() -> Path | None:

@@ -46,7 +46,8 @@ The app for Windows, macOS and Linux is one folder (on macOS, an app bundle) wit
 Python packages the server and the capture program use, built with PyInstaller (GPL-2.0 with its bootloader exception,
 which leaves the built program's license to its author). Each package's license files are in the app's `licenses/`
 folder (on macOS, `Sidenote.app/Contents/Resources/licenses`), one folder per package, with a line naming its license.
-Most are MIT, BSD or Apache-2.0. These are under other terms:
+Most are MIT, BSD or Apache-2.0, PyObjC on macOS (MIT) among them, through which the capture program asks macOS for the
+screen, the sound and the windows. These are under other terms:
 
 | Component | License | Note |
 |:---|:---:|:---|
