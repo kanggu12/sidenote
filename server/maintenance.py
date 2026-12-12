@@ -87,7 +87,8 @@ def checks(f: dict) -> list[dict]:
     newer = (f.get("update") or {}).get("version")
     out.append(_check("server", t("Sidenote server"), WARN if newer else OK,
                       t("Version {v}", v=f.get("version", "")) + (" · " + t("{v} is out", v=newer) if newer else ""),
-                      t("Update with git pull and ./sidenote up, or the release's app") if newer else ""))
+                      (t("Update with the release's app") if f.get("where") == "desktop"
+                       else t("Update with git pull and ./sidenote up, or the release's app")) if newer else ""))
     # The capture program: connected, and of the server's release; how to start one depends on where the server runs
     cap = f.get("capture") or {}
     where = f.get("where", "")
