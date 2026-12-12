@@ -37,8 +37,9 @@ def check(name, cond, got=""):
 
 # ---------------------------------------------------------------- the client, with a stand-in pystray
 class Item:
-    def __init__(self, text, action=None, checked=None, enabled=True, default=False):
+    def __init__(self, text, action=None, checked=None, enabled=True, default=False, visible=True):
         self.text, self.action, self.checked, self.enabled, self.default = text, action, checked, enabled, default
+        self.visible = visible
 
     def is_enabled(self):
         return self.enabled(self) if callable(self.enabled) else bool(self.enabled)
@@ -354,6 +355,37 @@ stand_ins = {"AppKit": types.SimpleNamespace(NSApplication=types.SimpleNamespace
 sys.modules.update(stand_ins)
 # Another port than the server's own: the reopen below opens the panel, and the look at its server is stood in for too
 args_mac = types.SimpleNamespace(server="ws://127.0.0.1:18778/ingest", no_audio=False)
+# What macOS has to allow is asked for from the menu, each on a row that shows only while it is not allowed
+mac_sender = Sender()
+was, sys.platform = sys.platform, "darwin"
+try:
+    rows = {i.text: i for i in cap.start_tray(mac_sender, threading.Event(), args_mac).menu.items if isinstance(i.text, str)}
+    state = next(i for i in cap.start_tray(mac_sender, threading.Event(), args_mac).menu.items if callable(i.text))
+    asks = [rows.get(cap.t("Allow Screen Recording…")), rows.get(cap.t("Allow Accessibility…"))]
+    showing = lambda: [bool(a and a.visible(None)) for a in asks]   # noqa: E731
+    check("on macOS the menu asks for nothing while all is allowed", showing() == [False, False], str(list(rows)))
+    mac_sender.caps["screen_denied"] = True
+    check("...with Screen Recording refused it says so, and has a row to allow it", showing() == [True, False]
+          and state.text(None) == cap.t("Screen Recording not allowed"), f"{showing()} {state.text(None)}")
+    mac_sender.caps.update(screen_denied=False, skip_limit="private")
+    check("...with a browser's private windows untold, a row for Accessibility", showing() == [False, True], str(showing()))
+    # AppKit's menu is built ahead of a click: each of these has it built again, or the row is not there to press
+    sys.modules["PyObjCTools"] = types.SimpleNamespace(AppHelper=types.SimpleNamespace(callAfter=lambda f: f()))
+    for what, caps in (("the Accessibility row goes", {"skip_limit": ""}), ("Screen Recording is refused", {"screen_denied": True}), ("a private window cannot be told", {"screen_denied": False, "skip_limit": "private"})):
+        time.sleep(1.2)
+        built = Icon.built
+        mac_sender.caps.update(caps)
+        until = time.time() + 4
+        while Icon.built == built and time.time() < until:
+            time.sleep(0.05)
+        check(f"...and its menu is built again when {what}", Icon.built > built, f"{built} {Icon.built}")
+    del sys.modules["PyObjCTools"]
+finally:
+    sys.platform = was
+windows_menu = [i.text for i in cap.start_tray(Sender(), threading.Event(), args_mac).menu.items if isinstance(i.text, str)]
+check("...and neither row is in another system's menu", cap.t("Allow Screen Recording…") not in windows_menu
+      and cap.t("Allow Accessibility…") not in windows_menu, str(windows_menu))
+ran_on.clear()
 was, sys.platform = sys.platform, "darwin"
 try:
     stop_mac = threading.Event()

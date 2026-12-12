@@ -139,6 +139,7 @@ CATALOGS.ko = {
   // Skip windows: the screen card while one is on screen or the windows cannot be read, and the box its words are typed into
   "Skipped window": "창 건너뜀",
   "Not allowed": "허용 안 됨",
+  "Private windows of Chrome, Edge and Safari are not skipped until Accessibility is allowed · Allow Accessibility… in the menu bar icon": "손쉬운 사용을 허용하기 전에는 Chrome, Edge, Safari의 비공개 창을 건너뛰지 못함 · 메뉴 막대 아이콘의 Allow Accessibility…(손쉬운 사용 허용…)",
   "Screen & System Audio Recording": "화면 및 시스템 오디오 녹음",
   "Screen Recording": "화면 기록",
   "System Settings": "시스템 설정",

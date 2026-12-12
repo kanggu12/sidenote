@@ -220,9 +220,10 @@ def mac_capture_check(exe: Path, capture_cmd: list[str] | None = None) -> None:
         print(f"the built capture program connected and sent a screen and the sound ({seen.get('info')}, "
               f"{(seen.get('caps') or {}).get('audio_device')})")
         # Skip windows reads the window server's list (client/capture.py, _windows_mac); a list it could not read is in
-        # caps as skip_limit, which stays out of them while every window can be read
+        # caps as skip_limit, which stays out of them while every window can be read. "private": the list is read, and
+        # Accessibility is not allowed on a Mac that builds, so a browser's private window is not told (BrowserWindows)
         limit = (seen.get("caps") or {}).get("skip_limit", "")
-        if limit:
+        if limit not in ("", "private"):
             raise SystemExit(f"the built capture program cannot read the windows (skip_limit {limit!r})")
         print("...it reads the windows, for Skip windows and the panel's own window")
         opener.open(urllib.request.Request(f"http://127.0.0.1:{port}/capture/quit", data=b"", method="POST"), timeout=5)

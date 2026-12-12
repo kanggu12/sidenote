@@ -218,6 +218,9 @@ KO = {
     "The screen is locked or asleep, so nothing was sent (--once)": "화면이 잠겼거나 꺼져 있어 보낸 것이 없습니다 (--once)",
     "Screen Recording not allowed": "화면 기록 허용 안 됨",
     "Allow Screen Recording…": "화면 기록 허용…",
+    "Allow Accessibility…": "손쉬운 사용 허용…",
+    "A private window of Chrome, Edge or Safari cannot be told from another until Accessibility is allowed (Allow Accessibility… in the menu bar icon)":
+        "손쉬운 사용을 허용하기 전에는 Chrome, Edge, Safari의 비공개 창을 다른 창과 구별할 수 없음 (메뉴 막대 아이콘의 손쉬운 사용 허용…)",
     "the default speaker changed; switching to it": "기본 스피커가 바뀌어 그쪽으로 옮깁니다",
     "could not record from the sound device ({error}); retrying every 3 s": "소리 장치에서 녹음하지 못했습니다 ({error}). 3초마다 다시 시도합니다",
     "no loopback input on this Mac: install BlackHole (brew install blackhole-2ch), make a Multi-Output Device of the speakers "
@@ -595,8 +598,9 @@ def hide_own(img: Image.Image, rects: list, mine: list) -> Image.Image:
 # this copy of the server's default list (server/settings.py, SKIP_WINDOWS) holds until they do, and with an older server
 # that sends none. What is read of the windows stays in this program: it goes neither to the server nor into the log, which
 # says only that a skip started and ended, and caps says only whether the windows could be read (skip_limit).
+PRIVATE_WINDOWS = ["InPrivate", "Incognito", "Private Browsing", "시크릿", "사생활 보호", "개인정보 보호 브라우징"]
 SKIP_WINDOWS = ["1Password", "Bitwarden", "KeePass", "KeePassXC", "LastPass", "Dashlane", "Keeper", "Enpass",
-                "NordPass", "Proton Pass", "InPrivate", "Incognito", "Private Browsing", "시크릿", "사생활 보호"]
+                "NordPass", "Proton Pass", *PRIVATE_WINDOWS]
 SKIP_REOPEN_SEC = 30.0   # how often a connection to the X server that could not be opened is tried again
 
 
@@ -660,7 +664,14 @@ def skip_now(front, words, mon: dict) -> bool:
     if skip_match(front.read(), words):
         return True
     stack = front.stack()
+    if sys.platform == "darwin" and BROWSERS.waiting() and names_private(words):
+        return True                                        # a browser's new window, not yet known to be an ordinary one
     return bool(stack) and skip_visible(stack, words, mon)
+
+
+def names_private(words) -> bool:
+    """Whether one of the words (from skip_words) is one a browser calls its private windows by."""
+    return any(w in p.casefold() for p in PRIVATE_WINDOWS for w in words)   # a part of one too, as skip_match takes it
 
 
 def _program_win32(hwnd, user32, kernel32) -> str:
@@ -751,20 +762,169 @@ def _stack_win32(limit: int = 128) -> list:
     return out
 
 
+class BrowserWindows:
+    """What a Mac's browsers call their private windows. On Windows and Linux the window's title says it ("My bank - Google
+    Chrome (Incognito)"). On a Mac the window server's list holds the page's title alone ("My bank") for Chrome, Edge and
+    Safari, and a private window went out as any other. The rest is in the title the browser gives Accessibility
+    ("My bank - Google Chrome (Incognito)", "My bank, Private Browsing"), which macOS lets a program read once the person
+    allows it under System Settings > Privacy & Security > Accessibility (measured on macOS 15 and 26; Firefox says it in both).
+
+    mark() gives what a window's title leaves out, asked once for each window: one is private or not for as long as it is
+    open. `blind`: macOS does not let this program ask, so nothing is known of any."""
+
+    # by the app's own name, in lower case. Firefox is not among them: its titles say it
+    APPS = ("google chrome", "chromium", "microsoft edge", "safari", "brave browser", "vivaldi", "opera", "whale", "naver whale", "arc")
+    ASK_AGAIN, HELD, ASK_LATER = 0.5, 3.0, 5.0   # a browser that has not answered of a window: how often it is asked, for how long
+    #                                              the window is held back, and how often it is asked after that
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.blind, self.looked = False, None       # whether macOS lets this program ask, and when it was last asked that
+        self.known: dict = {}                       # a window's number: what its title leaves out
+        self.unknown: dict = {}                     # a window's number: when it was first seen with no answer of it
+        self.maybe: dict = {}                       # and what it is taken for meanwhile, where the answer was not certain
+        self.asked: dict = {}                       # a browser's process: when it was asked last, and its answer (None for none)
+
+    def _allowed(self) -> bool:
+        now = time.monotonic()
+        if self.looked is None or now - self.looked >= 1.0:
+            self.looked = now
+            try:
+                import HIServices
+                self.blind = not HIServices.AXIsProcessTrusted()   # a yes or a no of this moment, not the start's
+            except ImportError:                     # packages from before it was among them (client/requirements.txt)
+                self.blind = True
+        return not self.blind
+
+    def unseen(self) -> bool:
+        """Whether a browser's windows came by whose private ones could not be told, and still cannot."""
+        with self.lock:
+            return self.blind and not self._allowed()
+
+    def _titles(self, pid: int) -> list:
+        """The titles a browser gives Accessibility, front first, with each window's place: [(title, (x, y, width, height))],
+        those in the Dock left out. Raises when it does not answer."""
+        import HIServices as ax
+        # One that hangs holds the screen's loop no longer than this for an answer. Set on the system's own element it is for all
+        # of this program's: one set on the app is not its windows', each of which then took the 6 s macOS waits by itself
+        ax.AXUIElementSetMessagingTimeout(ax.AXUIElementCreateSystemWide(), 0.5)
+
+        def ask(of, name: str, needed: bool = False):
+            err, value = ax.AXUIElementCopyAttributeValue(of, name, None)
+            if err and (needed or err == -25204):       # kAXErrorCannotComplete: it hangs, and so it would for every other question
+                raise RuntimeError(f"AXError {err}")
+            return value
+        out = []
+        for w in ask(ax.AXUIElementCreateApplication(pid), "AXWindows", needed=True) or ():
+            title, at, size, docked = (ask(w, name) for name in ("AXTitle", "AXPosition", "AXSize", "AXMinimized"))
+            if docked:
+                continue
+            place = None
+            if at is not None and size is not None:
+                at = ax.AXValueGetValue(at, ax.kAXValueCGPointType, None)[1]
+                size = ax.AXValueGetValue(size, ax.kAXValueCGSizeType, None)[1]
+                place = (at.x, at.y, size.width, size.height)
+            out.append((str(title or ""), place))
+        return out
+
+    def _answer(self, pid: int, wait: float) -> list | None:
+        """What a browser says of its windows, asked now when the last asking is `wait` old: None for no answer. Several new
+        windows of one look are one asking."""
+        now = time.monotonic()
+        at, said = self.asked.get(pid, (None, None))
+        if at is None or now - at >= wait:
+            try:
+                said = self._titles(pid)
+            except Exception:                       # it did not answer: it is starting, or hangs
+                said = None
+            self.asked[pid] = (now, said)
+        elif now - at > 0.1:
+            return None                             # an older answer knows nothing of a window that came since
+        return said
+
+    @staticmethod
+    def _rest(said: list, title: str, place: tuple, nth: int, alike: int, at: int, of: int) -> tuple:
+        """(what the title of one window leaves out, whether that is certain) from its browser's answer; None for a window
+        that is not in it. It is the `nth` of the `alike` windows with this title in this place,
+        and the window `at` of all `of` there, front first, as the answer has them.
+        Certain is kept for as long as the window is open, so it is only what its title and its place agree on: the answer is
+        read some ms after the list, and a window that went on to another page in between was taken for another one's."""
+        def whole(t_: str) -> bool:                 # "Google - Google Chrome" is the window "Google"; "Google Maps" is not
+            return t_.startswith(title) and not t_[len(title):].lstrip()[:1].isalnum()
+
+        def rest(t_: str) -> str:
+            return t_[len(title):].rsplit(" - ", 1)[-1].strip(" ,")
+        here = [t_ for t_, p in said if p and all(abs(a - b) <= 2 for a, b in zip(p, place))]
+        if len(here) == of and whole(here[at]):     # as many there in both lists: the one at its turn, whatever the others are called
+            return rest(here[at]), True
+        found = [t_ for t_ in here if whole(t_)]
+        certain = len(found) >= alike
+        found = found or ([] if here else [t_ for t_, _ in said if whole(t_)])   # moved since: by its title alone
+        rests = [rest(t_) for t_ in found]
+        if certain and (len(found) == alike or len(set(rests)) == 1):   # more than shown: others are on another Space
+            return rests[nth], True
+        rests = rests or here                       # it has another title by now: by its place alone
+        # windows that cannot be told apart, one of them private: this one may be it
+        return next((r for r in rests if any(p.casefold() in r.casefold() for p in PRIVATE_WINDOWS)), rests[0] if rests else None), False
+
+    def mark(self, number, pid, program: str, title: str, place: tuple, nth: int = 0, alike: int = 1, at: int = 0, of: int = 1) -> str:
+        """What the title of window `number` leaves out, "" when nothing is known of it."""
+        with self.lock:
+            if number in self.known:                # before anything of its title, which is empty between two pages
+                return self.known[number]
+        if not title or not program.casefold().startswith(self.APPS):
+            return ""                               # a browser's bubbles and menus have no title, and are no window of a page
+        with self.lock:
+            if not self._allowed():
+                self.unknown.clear()
+                self.maybe.clear()
+                return ""
+            now = time.monotonic()
+            since = self.unknown.setdefault(number, now)
+            said = self._answer(pid, self.ASK_AGAIN if now - since <= self.HELD else self.ASK_LATER)
+            rest, certain = self._rest(said, title, place, nth, alike, at, of) if said is not None else (None, False)
+            if certain:
+                if len(self.known) > 2000:          # the windows of weeks
+                    self.known.clear()
+                self.known[number] = rest
+                self.unknown.pop(number, None)
+                self.maybe.pop(number, None)
+                return rest
+            if said is not None:
+                self.maybe[number] = rest or ""
+            return self.maybe.get(number, "")
+
+    def seen(self, numbers) -> None:
+        """The windows on the screen now: one that went before its browser answered is waited for no longer."""
+        with self.lock:
+            for number in [n for n in self.unknown if n not in numbers]:
+                del self.unknown[number]
+                self.maybe.pop(number, None)
+
+    def waiting(self) -> bool:
+        """Whether a browser's window is on the screen that may be private, its browser asked and not yet answered."""
+        now = time.monotonic()
+        with self.lock:
+            return any(now - since <= self.HELD for since in self.unknown.values())
+
+
+BROWSERS = BrowserWindows()
+
+
 def _windows_mac(limit: int = 128) -> list:
     """The windows on the screen on macOS, front to back, as skip_visible takes them: (title, program, (x0, y0, x1, y1),
     the same rectangle), from the window server's own list, in the points mss gives the monitors in. Only those of the
     normal layer: the menu bar, the Dock, menus and the status items sit above it and hold no window to skip, and a
     minimized window or one on another Space is not on the list at all. The program is the app's name ("Bitwarden"); the
-    title is there once Screen Recording is allowed, as it has to be for the screen itself. Raises when the list cannot
-    be read."""
+    title is there once Screen Recording is allowed, as it has to be for the screen itself, and a browser's is made whole
+    (BrowserWindows). Raises when the list cannot be read."""
     import Quartz
 
     listed = Quartz.CGWindowListCopyWindowInfo(
         Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID)
     if listed is None:
         raise RuntimeError(t("no list of windows"))   # said as why in the log's line, in its language
-    out = []
+    out, numbers = [], set()
     for w in listed:
         if len(out) >= limit:
             break
@@ -775,7 +935,18 @@ def _windows_mac(limit: int = 128) -> list:
         if width < 2 or height < 2:
             continue                                       # a program's hidden helper, a point on the screen
         box = (x, y, x + width, y + height)
-        out.append((str(w.get(Quartz.kCGWindowName) or ""), str(w.get(Quartz.kCGWindowOwnerName) or ""), box, box))
+        title, program, number = str(w.get(Quartz.kCGWindowName) or ""), str(w.get(Quartz.kCGWindowOwnerName) or ""), w.get("kCGWindowNumber")
+        pid = w.get("kCGWindowOwnerPID")
+        # the browser's windows in this one's place, front first, and those of them with its title
+        there = [v for v in listed if v.get("kCGWindowOwnerPID") == pid and v.get(Quartz.kCGWindowLayer, 0) == 0
+                 and v.get(Quartz.kCGWindowBounds) == w.get(Quartz.kCGWindowBounds)]
+        twins = [v for v in there if v.get(Quartz.kCGWindowName) == w.get(Quartz.kCGWindowName)]
+        turn = [next((i for i, v in enumerate(some) if v.get("kCGWindowNumber") == number), 0) for some in (twins, there)]
+        rest = BROWSERS.mark(number, pid, program, title, (x, y, width, height), turn[0], len(twins), turn[1], len(there))
+        numbers.add(number)
+        out.append((f"{title} - {rest}" if rest else title, program, box, box))
+    if limit > 1:                                          # the whole list, not the window in front alone
+        BROWSERS.seen(numbers)
     return out
 
 
@@ -1958,6 +2129,7 @@ def screen_loop(sender: Sender, stop: threading.Event, args) -> None:
     front = None          # the windows on the desktop (FrontWindow), opened at the first look that has words to skip
     said_why = ""         # why the windows cannot be read here, said once for each reason
     told_limit = ""       # what the server was last told of that (caps, skip_limit)
+    blind_said = False    # macOS: said once that a browser's private window cannot be told
     skipping = False      # a window of Skip windows is on screen: nothing is grabbed or sent while it is
     skipped_by = None     # the words a skip was last made by: a skip that ends as they change was ended by them, not by the window
     skipped_on = None     # the monitor a skip was last made on: one that ends as following moves the reading was ended by the move
@@ -2128,6 +2300,13 @@ def screen_loop(sender: Sender, stop: threading.Event, args) -> None:
                         front = front or FrontWindow()   # opened only once there is something to look for
                         skip = skip_now(front, words, monitor)
                         limit = front.limit
+                        # nothing of a private window can be told, while the words ask for them (BrowserWindows)
+                        if not limit and sys.platform == "darwin" and names_private(words) and BROWSERS.unseen():
+                            limit = "private"
+                            if not blind_said:
+                                blind_said = True
+                                print("[screen] " + t("A private window of Chrome, Edge or Safari cannot be told from another until Accessibility is "
+                                                      "allowed (Allow Accessibility… in the menu bar icon)"))
                         if front.why != said_why:        # Wayland, no X11 display, a read that broke: said once for each
                             said_why = front.why
                             if said_why:
@@ -2150,6 +2329,9 @@ def screen_loop(sender: Sender, stop: threading.Event, args) -> None:
                     if skip:
                         skipped_by = words         # the words it is skipped by, for the line when it ends
                         skipped_on = dict(monitor) # and the monitor by its place and size (a block started again has new ones)
+                        if args.once and BROWSERS.waiting():   # a browser's window that may be private: its answer first
+                            stop.wait(0.1)
+                            continue
                         if args.once:              # the one screen asked for may not be sent
                             print("[screen] " + t("A window to skip is on screen, so nothing was sent (--once)"))
                             stop.set()
@@ -3681,6 +3863,15 @@ def start_tray(sender, stop: threading.Event, args):
         import subprocess
         subprocess.Popen(["/usr/bin/open", MAC_SETTINGS])
 
+    def unseen(_item=None) -> bool:
+        """macOS does not let this program tell a browser's private window (the screen loop says so in caps)"""
+        return getattr(sender, "caps", {}).get("skip_limit") == "private"
+
+    def ask_accessibility(_icon=None, _item=None):
+        """macOS's own question, which puts this program on the list under Accessibility and opens it."""
+        import HIServices
+        HIServices.AXIsProcessTrustedWithOptions({HIServices.kAXTrustedCheckOptionPrompt: True})
+
     def state_text(_item=None):
         if not sender.connected:
             if starting():
@@ -3721,7 +3912,8 @@ def start_tray(sender, stop: threading.Event, args):
     menu = pystray.Menu(
         marked(pystray.MenuItem(t("Open the panel"), open_panel, default=not no_menu), "open"),
         marked(pystray.MenuItem(state_text, None, enabled=False), tone=state_tone),
-        *([pystray.MenuItem(t("Allow Screen Recording…"), open_settings, visible=refused)] if sys.platform == "darwin" else []),
+        *([pystray.MenuItem(t("Allow Screen Recording…"), open_settings, visible=refused),
+           pystray.MenuItem(t("Allow Accessibility…"), ask_accessibility, visible=unseen)] if sys.platform == "darwin" else []),
         pystray.Menu.SEPARATOR,
         # Only while the server is there to keep them: flipped with nobody connected, the switch would be undone
         # by the server's own switches the moment this program connects again.
@@ -3783,7 +3975,7 @@ def start_tray(sender, stop: threading.Event, args):
         shown = None
         while not stop.is_set():
             # the switches' checks, and the state line: what is taken (a sound device that failed or came back too) and a skip
-            now = (sender.connected, bool(sender.wants.get("screen")), bool(sender.wants.get("audio")), tuple(taking()), skipped(), refused())
+            now = (sender.connected, bool(sender.wants.get("screen")), bool(sender.wants.get("audio")), tuple(taking()), skipped(), refused(), unseen())
             if now != shown:
                 shown = now
                 try:

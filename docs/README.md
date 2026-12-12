@@ -1401,7 +1401,7 @@ The **Screen** section holds **Skip windows**: a list of words, typed into a box
 with one of them in its title or in its program's name, in any case, is on screen, the capture program sends no screen at
 all, whichever window has the focus. By default the list names the common password managers (1Password, Bitwarden, KeePass,
 KeePassXC, LastPass, Dashlane, Keeper, Enpass, NordPass, Proton Pass) and the browsers' private windows (InPrivate,
-Incognito, Private Browsing, and in Korean 시크릿 and 사생활 보호).
+Incognito, Private Browsing, and in Korean 시크릿, 사생활 보호 and 개인정보 보호 브라우징).
 
 - A word matches any part of a title or a name, so `Keeper` also skips a page titled "ZooKeeper". Take out a word
   that skips more than you want. **Reset to defaults** puts the default list back, with every other setting.
@@ -1416,6 +1416,10 @@ Incognito, Private Browsing, and in Korean 시크릿 and 사생활 보호).
   from the window manager only the window in front counts, and the **Screen capture** line on the capture card says
   **Front window only**. In a Wayland session it cannot read them, so nothing is skipped there, and that line says
   **Windows not skipped**. With the list empty, neither line shows.
+- On a Mac, Chrome, Edge and Safari leave the private mark out of the title other programs see, and give it to the ones
+  **Accessibility** is allowed for: allow it with **Allow Accessibility…** in Sidenote's menu bar icon. Until then a note
+  under the box says the private windows cannot be told; Firefox's are told without it. In another language, add the words
+  your browser's own private window has in its title.
 - Sound capture goes on while a window is skipped.
 
 The **Capture** section holds what the capture program does: **Join scrolled screens** (section 10), **Monitor**, and
@@ -1604,8 +1608,9 @@ the app did, and `server-console.log` why the server stopped (section 11 lists t
 | Windows says it protected your PC, or warns about an unknown publisher | The app is not code-signed yet: choose **More info**, then **Run anyway** |
 | `Sidenote.exe` does not start, or says files are missing | Extract the zip first (right-click it, **Extract All**), then run `Sidenote.exe` from the `Sidenote` folder inside |
 | macOS says Sidenote was not opened, or cannot be checked for malicious software | The app is not signed by a publisher yet: in **System Settings**, **Privacy & Security**, choose **Open Anyway** |
-| On a Mac the panel's screen shows only the desktop picture, or no window is skipped | Screen Recording is off for Sidenote: turn it on in **System Settings**, **Privacy & Security**, **Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit Sidenote from its menu bar icon and open it again. After an update it can look on and still be off: remove Sidenote from that list with **−**, open it, and allow it again |
-| On a Mac nothing is heard | The capture program hears the speaker sound through a loopback input: install BlackHole and choose a Multi-Output Device of your speakers and BlackHole as the output (section 3). Allow **Microphone** for Sidenote in **Privacy & Security** if you turned it down. `capture.log` names the input it listens to |
+| On a Mac the panel says it cannot capture yet | Screen Recording is off for Sidenote: turn it on in **System Settings**, **Privacy & Security**, **Screen & System Audio Recording** (**Screen Recording** on macOS 14). The capture begins by itself. After an update from 0.14.5 or older it can look on and still be off: remove Sidenote from that list with **−**, open it, and allow it again |
+| On a Mac the panel says private windows cannot be told | Choose **Allow Accessibility…** in Sidenote's menu bar icon and turn Sidenote on in the list macOS opens |
+| On a Mac nothing is heard | The sound is read under the same permission as the screen: see the row above. macOS's own menu bar can stop it too (the recording mark there, **Stop**): press **Sound capture** in Sidenote's menu bar icon to start it again. `capture.log` says what macOS answered |
 | Nothing appears after starting it | The first start can take a minute or two. If no panel opens after that, open `http://127.0.0.1:8777` yourself; if nothing answers there, read `app.log` and `server-console.log` |
 | A message box says the server did not start | The message box shows the end of `server-console.log`, which says why. Start Sidenote again; if it happens again, open an issue with the logs |
 | A message box says another program is using the port | Close that program, or start the app on another port: `Sidenote.exe --port 8778` |
@@ -1713,7 +1718,8 @@ What leaves this PC, what can reach what, and what is kept.
   section 12), no screenshot is taken at all, so nothing of that screen reaches the server, a model or the agent. The
   capture program reads the windows' titles and their programs' names on this PC and keeps them there: they go neither
   to the server nor into a log. The server hears only that a window is skipped and whether the windows could be read,
-  and `capture.log` and `events.jsonl` say only when a skip started and ended.
+  and `capture.log` and `events.jsonl` say only when a skip started and ended. On a Mac, **Accessibility** is used for the
+  titles, places and sizes of the browsers' windows and for nothing else: it presses no key and reads no page.
 - The screen that goes is the chosen **Monitor**'s. With **Follow the changing screen** on (section 12) it is the one
   where a new screen settled, which can be another monitor: the others are looked at on this PC, and nothing of one
   leaves it until the reading moves there. A monitor that shows a window of **Skip windows** is not looked at.
@@ -2217,6 +2223,8 @@ and the tray menu speaks Korean with `SIDENOTE_LANG=ko`. The agent is **Agent** 
 | 캡처 다시 시작 | Restart capture | the tray menu |
 | 끝내기 | Quit | the tray menu |
 | Sidenote 끝내기 | Quit Sidenote | the tray menu, in the app and after a start that brought the server up |
+| 화면 기록 허용… | Allow Screen Recording… | the menu bar icon's menu on macOS, while it is not allowed |
+| 손쉬운 사용 허용… | Allow Accessibility… | the menu bar icon's menu on macOS, while it is not allowed and **Skip windows** names private windows |
 | 서버에 연결되지 않음 (./sidenote up) | Not connected (./sidenote up) | the tray menu's state line |
 | 캡처 중: 화면 · 소리 | Capturing: Screen · Sound | the tray menu's state line |
 | Docker에 연결할 수 없습니다 | Cannot connect to Docker | `./sidenote up` |

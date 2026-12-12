@@ -33,7 +33,7 @@ ORIGIN = {"origin": "http://127.0.0.1:8777"}
 HANGUL = re.compile(r"[가-힣ㄱ-ㆎ]")
 # A language's own name in the speech language's choices, the same in every language, and the words of Skip windows' default list
 # for a Korean browser's private window: titles to look for, not words the panel says
-ENDONYMS = {"한국어", "시크릿", "사생활 보호"}
+ENDONYMS = {"한국어", "시크릿", "사생활 보호", "개인정보 보호 브라우징"}
 
 
 def check(name, ok, detail=""):

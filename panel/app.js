@@ -6153,6 +6153,12 @@ function settingControl(item, v, off, desc = "") {
 let settingsSection = "solve";
 let drawnSection = null;        // what the pane holds now, so a redraw is not mistaken for a move
 // `scope`: where the row is drawn, the sheet ("set") or the setup guide ("setup"), so the id its help is known by is the page's one
+// Skip windows on a Mac: its browsers say which of their windows are private to a program allowed Accessibility alone
+// (caps.skip_limit "private"), and asking for that is the capture program's, in its menu
+function privateNote() {
+  if (!(capture.clients > 0) || capture.caps?.skip_limit !== "private") return "";
+  return `<p class="help"><span class="warn">${t("Private windows of Chrome, Edge and Safari are not skipped until Accessibility is allowed · Allow Accessibility… in the menu bar icon")}</span></p>`;
+}
 function settingRow(item, scope = "set") {
   const v = settingsValues[item.key], why = settingBlocker(item);
   const hid = `${scope}-help-${escapeHtml(item.key)}`;   // the help line under the row, which its controls point at
@@ -6178,7 +6184,7 @@ function settingRow(item, scope = "set") {
   const said = why ? `${help || extra ? " · " : ""}<span class="warn">${escapeHtml(why)}</span>` : "";
   return `<div class="set" aria-disabled="${!!why}"><span class="lbl">${escapeHtml(item.label)}</span><span class="ctl">${settingControl(item, shown, !!why, hid)}</span>
     ${multi}${words}${pick ? `<p class="help pick">${escapeHtml(pick)}</p>` : ""}
-    <p class="help" id="${hid}">${escapeHtml(help)}${extra}${said}</p>${item.key === "speech_terms" ? termsHtml() : ""}</div>`;
+    <p class="help" id="${hid}">${escapeHtml(help)}${extra}${said}</p>${item.key === "speech_terms" ? termsHtml() : ""}${item.key === "skip_windows" ? privateNote() : ""}</div>`;
 }
 // Two dozen settings in one column meant scrolling past the ones you were not looking for. The
 // sections become tabs down the side, so every setting is one click from any other.

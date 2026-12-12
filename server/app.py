@@ -4112,8 +4112,8 @@ def create_app() -> FastAPI:
                         caps["follow_ok"] = caps["follow_ok"] is True    # a yes or a no, whatever a client sends
                     if "skipping" in caps:
                         caps["skipping"] = caps["skipping"] is True   # a yes or a no, whatever a client sends
-                    if "skip_limit" in caps and caps["skip_limit"] not in ("none", "front"):
-                        caps["skip_limit"] = ""                       # one of two words, so nothing else can reach the panel
+                    if "skip_limit" in caps and caps["skip_limit"] not in ("none", "front", "private"):
+                        caps["skip_limit"] = ""                       # one of three words, so nothing else can reach the panel
                     if "following" in caps:   # a monitor's number, as the panel's Monitor takes them, or None
                         v = caps["following"]
                         number = isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 64

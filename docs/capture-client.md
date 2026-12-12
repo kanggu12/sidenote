@@ -20,8 +20,9 @@ it pointing at the server. It needs nothing installed.
 
 `ws://127.0.0.1:8777/ingest` is also its default, so with the server's port forwarded to 8777 a double-click starts it
 too. On Windows it is not signed by a publisher yet: the first time, **More info**, then **Run anyway**. On macOS it asks
-once for **Screen Recording** for Sidenote Capture, and the speaker sound comes through a loopback input such as
-BlackHole ([how](https://github.com/kanggu12/sidenote/blob/main/docs/README.md#the-app)); a zip a browser downloaded is
+once for **Screen Recording** for Sidenote Capture, which covers the screen and the sound the Mac plays, and begins by
+itself once it is allowed. **Allow Accessibility…** in its menu lets it tell private browser windows, for **Skip windows**
+([what each is for](https://github.com/kanggu12/sidenote/blob/main/docs/README.md#the-app)). A zip a browser downloaded is
 opened the first time from **System Settings**, **Privacy & Security**, **Open Anyway**. On Linux it reads the X11 screen
 (in a Wayland session, only what XWayland shows) and the speaker sound through PulseAudio, or PipeWire's PulseAudio
 service.
@@ -118,7 +119,7 @@ holds the server's default list (the common password managers and the browsers' 
 |:---|:---|:---|:---|:---|
 | Windows | `GetForegroundWindow` | `EnumWindows`, with a title, not minimized, not cloaked, and neither a tool window nor click-through | `GetWindowTextW` | the file name of the process (`QueryFullProcessImageNameW`), such as `Bitwarden.exe` |
 | Linux with X11 | the root window's `_NET_ACTIVE_WINDOW`, which the window manager keeps | the root window's `_NET_CLIENT_LIST_STACKING`, without those `_NET_WM_STATE_HIDDEN` or on another `_NET_WM_DESKTOP` | `_NET_WM_NAME`, else `WM_NAME` | `WM_CLASS`, such as `keepassxc KeePassXC` |
-| macOS | the first of the windows, which the app in front keeps over the others | `CGWindowListCopyWindowInfo`, the windows on screen of the normal layer that are not wholly see-through (a minimized one, or one on another Space, is not on it) | `kCGWindowName`, once Screen Recording is allowed | the app's name (`kCGWindowOwnerName`), such as `Bitwarden` |
+| macOS | the first of the windows, which the app in front keeps over the others | `CGWindowListCopyWindowInfo`, the windows on screen of the normal layer that are not wholly see-through (a minimized one, or one on another Space, is not on it) | `kCGWindowName`, once Screen Recording is allowed; for Chrome, Edge and Safari also what Accessibility's `AXTitle` adds to it, which says whether the window is private | the app's name (`kCGWindowOwnerName`), such as `Bitwarden` |
 
 A Wayland session tells other programs nothing of its windows, so there nothing is skipped. A window manager that keeps
 no list of its windows leaves the window in front to go by, and one that keeps neither leaves nothing. The log says so

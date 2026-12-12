@@ -713,7 +713,7 @@ class FakeQuartz:
     """The window server's list as Quartz hands it over, front first, keyed by the constants' own names."""
     kCGWindowListOptionOnScreenOnly, kCGWindowListExcludeDesktopElements, kCGNullWindowID = 1, 16, 0
     kCGWindowLayer, kCGWindowAlpha, kCGWindowBounds = "kCGWindowLayer", "kCGWindowAlpha", "kCGWindowBounds"
-    kCGWindowName, kCGWindowOwnerName = "kCGWindowName", "kCGWindowOwnerName"
+    kCGWindowName, kCGWindowOwnerName, kCGWindowOwnerPID = "kCGWindowName", "kCGWindowOwnerName", "kCGWindowOwnerPID"
 
     def __init__(self, windows):
         self.windows, self.asked = windows, []
@@ -740,9 +740,45 @@ class FakeQuartz:
         return self.windows
 
 
-def mac_window(owner, title, x, y, w, h, layer=0, alpha=1.0):
+def mac_window(owner, title, x, y, w, h, layer=0, alpha=1.0, number=None, pid=None):
     return {"kCGWindowOwnerName": owner, "kCGWindowName": title, "kCGWindowLayer": layer, "kCGWindowAlpha": alpha,
-            "kCGWindowBounds": {"X": x, "Y": y, "Width": w, "Height": h}}
+            "kCGWindowBounds": {"X": x, "Y": y, "Width": w, "Height": h}, "kCGWindowNumber": number, "kCGWindowOwnerPID": pid}
+
+
+class FakeAX:
+    """Accessibility as HIServices hands it over: each browser's windows by its process, (title, x, y, width, height)."""
+    kAXValueCGPointType, kAXValueCGSizeType = 1, 2
+
+    def __init__(self):
+        self.trusted, self.windows, self.asked, self.error = False, {}, [], 0
+        self.hung, self.timeouts = 0, []        # what each question of a window ends with, and where a time limit was set
+
+    def AXIsProcessTrusted(self):
+        return self.trusted
+
+    def AXUIElementCreateApplication(self, pid):
+        return pid
+
+    def AXUIElementCreateSystemWide(self):
+        return "the system"
+
+    def AXUIElementSetMessagingTimeout(self, of, seconds):
+        self.timeouts.append((of, seconds))
+
+    def AXUIElementCopyAttributeValue(self, of, name, _):
+        if name == "AXWindows":
+            self.asked.append(of)
+            return (self.error, None if self.error else self.windows.get(of, []))
+        if self.hung:
+            self.asked.append(name)
+            return self.hung, None
+        title, x, y, w, h, docked = (*of, False)[:6]
+        return 0, {"AXTitle": title, "AXPosition": ("point", x, y), "AXSize": ("size", w, h), "AXMinimized": docked}[name]
+
+    def AXValueGetValue(self, value, kind, _):
+        assert (value[0], kind) in (("point", self.kAXValueCGPointType), ("size", self.kAXValueCGSizeType))
+        names = ("x", "y") if value[0] == "point" else ("width", "height")
+        return True, types.SimpleNamespace(**dict(zip(names, value[1:])))
 
 
 class _Mac:                                     # sys as FrontWindow sees it on macOS
@@ -787,9 +823,175 @@ try:
           not cap.skip_now(broken, default, MAC_SCREEN) and broken.limit == "none" and cap.t("no list of windows") in broken.why,
           (broken.limit, broken.why))
     check("...and the panel's window is then not looked for", cap.window_rects(MAC_SCREEN) is None)
+
+    # A browser's private window: the window server has the page's title alone, and the rest is Accessibility's to tell
+    def mac_screen(*shown_now):
+        """A fresh look at these windows, (owner, title, what Accessibility calls it, number), each over the whole screen."""
+        cap.BROWSERS = cap.BrowserWindows()
+        quartz.windows = [mac_window(o, t_, 0, 33, 900, 900, number=n, pid=900 + n) for o, t_, _, n in shown_now]
+        ax.windows = {900 + n: [(whole, 0.0, 33.0, 900.0, 900.0)] for _, _, whole, n in shown_now}
+        ax.asked.clear()
+        return cap.FrontWindow()
+
+    ax = sys.modules["HIServices"] = FakeAX()
+    bank = ("Google Chrome", "My bank", "My bank - Google Chrome (Incognito)", 1)
+    front = mac_screen(bank)
+    check("a private window cannot be told until Accessibility is allowed: it is sent, and known to be untold",
+          not cap.skip_now(front, default, MAC_SCREEN) and cap.BROWSERS.unseen() and not ax.asked, ax.asked)
+    ax.trusted = True
+    cap.BROWSERS.looked -= 2                        # a second and more later
+    check("...and allowed while this runs, the same window is told at the next look",
+          cap.skip_now(front, default, MAC_SCREEN) and not cap.BROWSERS.unseen())
+    for app, title, whole in (("Google Chrome", "나의 은행", "나의 은행 - Chrome (시크릿 모드)"), ("Microsoft Edge", "My bank", "My bank - Microsoft Edge (InPrivate)"),
+                              ("Safari", "My bank", "My bank, Private Browsing"), ("Safari", "나의 은행", "나의 은행, 개인정보 보호 브라우징"),
+                              ("Google Chrome", "My bank", "My bank - Network error - Google Chrome (Incognito)"),
+                              ("Firefox", "My bank — Private Browsing", "")):
+        check(f"a private window is told in {app}: {whole or title}", cap.skip_now(mac_screen((app, title, whole, 1)), default, MAC_SCREEN))
+    for app, whole in (("Google Chrome", "My bank - Google Chrome"), ("Safari", "My bank")):
+        front = mac_screen((app, "My bank", whole, 1))
+        looks = [cap.skip_now(front, default, MAC_SCREEN) for _ in range(5)]
+        check(f"an ordinary window of {app} stops nothing, and is asked of once", not any(looks) and len(ax.asked) == 1, f"{looks} {ax.asked}")
+    front = mac_screen(bank)
+    cap.skip_now(front, default, MAC_SCREEN)
+    quartz.windows[0]["kCGWindowName"] = "Another page"
+    check("the window goes on being private on its next page, with nothing asked again",
+          cap.skip_now(front, default, MAC_SCREEN) and len(ax.asked) == 1, ax.asked)
+    front = mac_screen(bank)
+    quartz.windows[0]["kCGWindowName"] = "A title that moves on"
+    check("a title that changed between the two lists: the window is known by its place", cap.skip_now(front, default, MAC_SCREEN))
+
+    # What is certain is kept until the window is closed: a moment in which the two lists disagree is not that. Each case is the
+    # two lists of one look, then those of a later one
+    def two_looks(first, then, said=default):
+        cap.BROWSERS, looks = cap.BrowserWindows(), []
+        front = cap.FrontWindow()
+        for listed, told in (first, then):
+            quartz.windows = [mac_window("Safari", t_, x, 0, 900, 900, number=n, pid=9) for t_, x, n in listed]
+            ax.windows = {9: [(t_, x, 0.0, 900.0, 900.0) for t_, x in told]}
+            cap.BROWSERS.asked.clear()
+            looks.append(cap.skip_now(front, said, {**MAC_SCREEN, "width": 3000}))
+        return looks
+    private = ("My bank, Private Browsing", 0.0)
+    for what, first, then, said in (
+            ("goes on to a page while an ordinary window elsewhere has its old title",
+             ([("Start Page", 0, 1), ("Start Page", 1000, 2)], [private, ("Start Page", 1000.0)]),
+             ([("My bank", 0, 1), ("Start Page", 1000, 2)], [private, ("Start Page", 1000.0)]), default),
+            ("...or one in its own place",
+             ([("Start Page", 0, 1), ("Start Page", 0, 2)], [private, ("Start Page", 0.0)]),
+             ([("My bank", 0, 1), ("Start Page", 0, 2)], [private, ("Start Page", 0.0)]), default),
+            ("gives no title for a moment", ([("My bank", 0, 1)], [("", 0.0)]), ([("My bank", 0, 1)], [private]), default),
+            ("is called a word of the person's own", ([("Loading", 0, 1)], [("Mon compte, Navigation privée", 0.0)]),
+             ([("Mon compte", 0, 1)], [("Mon compte, Navigation privée", 0.0)]), words("Navigation privée", "InPrivate"))):
+        looks = two_looks(first, then, said)
+        check(f"a private window that {what}: held back, and told from then on", looks == [True, True], f"{looks} {cap.BROWSERS.known}")
+    looks = two_looks(([("Google", 0, 1), ("Google Maps", 0, 2)], [("Google", 0.0), ("Google Maps, Private Browsing", 0.0)]),
+                      ([("Google", 0, 1), ("Google Maps", 0, 2)], [("Google", 0.0), ("Google Maps, Private Browsing", 0.0)]))
+    check("an ordinary window over a private one whose title begins the same is not taken for it", looks == [False, False], f"{looks} {cap.BROWSERS.known}")
+    for other in ("GitHub · Where software is built", "GitHub - a page of it"):
+        both = [(f"{other}, Private Browsing", 0.0)]
+        over = ([("GitHub", 0, 1), (other, 0, 2)], [("GitHub", 0.0), *both])
+        under = ([(other, 0, 2), ("GitHub", 0, 1)], [*both, ("GitHub", 0.0)])
+        looks = [two_looks(over, over), two_looks(under, under)]
+        check(f"...nor where a mark follows ({other}), and the private one in front stops the screen", looks == [[False, False], [True, True]], f"{looks} {cap.BROWSERS.known}")
+    looks = two_looks(([("My bank", 0, 1)], [private]), ([("", 0, 1)], [private]))
+    check("a private window with no title between two pages stays one", looks == [True, True], looks)
+    check("a part of the word is enough for it, as for any title", cap.names_private(words("incog")) and not cap.names_private(words("Bitwarden")))
+    # a browser that stops answering in the middle: the limit is for every question, not its first alone
+    front = mac_screen(("Safari", "My bank", "My bank", 1))
+    ax.timeouts.clear()
+    ax.asked.clear()
+    ax.hung = -25204
+    held = cap.skip_now(front, default, MAC_SCREEN)
+    ax.hung = 0
+    check("a browser that hangs at a window's title is asked nothing more", ax.asked == [901, "AXTitle"], ax.asked)
+    check("a browser that hangs at a window's title: no answer, and the limit set for all of its questions",
+          held and not cap.BROWSERS.known and ax.timeouts == [("the system", 0.5)], f"{held} {cap.BROWSERS.known} {ax.timeouts}")
+    # two windows of one title: the private one is the one at its own place
+    quartz.windows = [mac_window("Google Chrome", "New Tab", 0, 0, 700, 900, number=1, pid=9), mac_window("Google Chrome", "New Tab", 700, 0, 700, 900, number=2, pid=9)]
+    ax.windows = {9: [("New Tab - Google Chrome (Incognito)", 700.0, 0.0, 700.0, 900.0), ("New Tab - Google Chrome", 0.0, 0.0, 700.0, 900.0)]}
+    cap.BROWSERS = cap.BrowserWindows()
+    names = [w[0] for w in cap._windows_mac()]
+    check("two windows of one title are told apart by their places", names == ["New Tab - Google Chrome", "New Tab - Google Chrome (Incognito)"], names)
+    ax.asked.clear()
+    cap.BROWSERS = cap.BrowserWindows()
+    cap._windows_mac()
+    check("...in one look and one asking", len(ax.asked) == 1 and not cap.BROWSERS.waiting(), ax.asked)
+    # ...and of one title in one place, as Safari opens them: by their order, the front one first in both lists
+    twins = [mac_window("Safari", "My bank", 0, 0, 900, 900, number=n, pid=9) for n in (2, 1)]
+    both = [("My bank, Private Browsing", 0.0, 0.0, 900.0, 900.0), ("My bank", 0.0, 0.0, 900.0, 900.0)]
+    for what, theirs, want in (("the private one in front", both, ["My bank - Private Browsing", "My bank"]), ("the private one behind", both[::-1], ["My bank", "My bank - Private Browsing"])):
+        quartz.windows, ax.windows, cap.BROWSERS = twins, {9: theirs}, cap.BrowserWindows()
+        names = [w[0] for w in cap._windows_mac()]
+        check(f"two windows alike in all the list says are told apart by their order: {what}", names == want, names)
+    quartz.windows, cap.BROWSERS = twins[1:], cap.BrowserWindows()
+    ax.windows = {9: [(*both[0], True), both[1]]}
+    check("...one of them in the Dock is not counted", [w[0] for w in cap._windows_mac()] == ["My bank"])
+    ax.windows, cap.BROWSERS = {9: both}, cap.BrowserWindows()
+    check("...and one that may be the private one counts as it", cap.skip_now(cap.FrontWindow(), default, MAC_SCREEN) and not cap.BROWSERS.known, cap.BROWSERS.known)
+    cap.BROWSERS.unknown[1] -= cap.BROWSERS.HELD + 1     # past the time a new window is held back for its browser
+    cap.BROWSERS.asked[9] = (cap.BROWSERS.asked[9][0] - 1, cap.BROWSERS.asked[9][1])
+    was = len(ax.asked)
+    check("...between two askings too", cap.skip_now(cap.FrontWindow(), default, MAC_SCREEN) and len(ax.asked) == was, (was, ax.asked))
+    front = mac_screen(("Google Chrome", "", "", 1))
+    cap.skip_now(front, default, MAC_SCREEN)
+    check("a browser's bubble, with no title, is not asked of and stops nothing", not ax.asked and not cap.skip_now(front, default, MAC_SCREEN))
+    check("the panel in a private window is still no window to skip",
+          not cap.skip_now(mac_screen(("Google Chrome", "Sidenote panel", "Sidenote panel - Google Chrome (Incognito)", 1)), default, MAC_SCREEN))
+    # a browser that does not answer: its new window is held back a little, and then it is as if nothing were known
+    front = mac_screen(("Safari", "My bank", "My bank", 1))
+    ax.error = -25204
+    check("a browser that has not answered yet: its window is held back", cap.skip_now(front, default, MAC_SCREEN))
+    check("...not where no word asks for private windows", not cap.skip_now(front, words("Bitwarden"), MAC_SCREEN))
+    cap.BROWSERS.unknown[1] -= cap.BROWSERS.HELD + 1
+    check("...and not for ever", not cap.skip_now(front, default, MAC_SCREEN))
+    ax.error = 0
+    cap.BROWSERS.asked.clear()
+    cap.skip_now(front, default, MAC_SCREEN)
+    check("...and once it answers the window is known", cap.BROWSERS.known == {1: ""}, cap.BROWSERS.known)
+    front = mac_screen(("Safari", "My bank", "My bank", 1))
+    ax.error = -25204
+    cap.skip_now(front, default, MAC_SCREEN)
+    quartz.windows = []
+    check("a window that went before its browser answered is waited for no longer", not cap.skip_now(front, default, MAC_SCREEN))
+    ax.error = 0
+    sys.modules["HIServices"] = None               # packages from before it was among them
+    front = mac_screen(bank)
+    check("with the package for it missing nothing breaks, and it counts as not allowed",
+          not cap.skip_now(front, default, MAC_SCREEN) and cap.BROWSERS.unseen() and not front.broke, front.broke)
+
+    # Screen Recording: a refusal is seen before anything is grabbed, and its end with nothing started again
+    quartz.windows = [mac_window("Finder", None, 0, 33, 900, 900, number=1, pid=77)]
+    quartz.allowed, told = False, []
+    recording = cap.ScreenRecording()
+    recording._asked = lambda: (told.append(1), quartz.allowed)[1]
+    check("without Screen Recording (other windows come with no title) the screen counts as refused",
+          recording.refused() is True and quartz.prompts == 1, quartz.prompts)
+    check("...macOS is not asked again at each look, nor the person twice", recording.refused() is True and len(told) == 1 and quartz.prompts == 1, told)
+    del recording._asked                        # asked for real from here: a process that cannot start, or ends some other way
+    real_exe, sys.executable = sys.executable, "/nowhere/python"
+    recording.again = 0.0
+    kept = recording.refused()
+    sys.executable = "/bin/false"               # ends with 1, neither a yes (0) nor a no (3)
+    recording.again = 0.0
+    kept = kept and recording.refused() and recording.again > time.monotonic()
+    first = cap.ScreenRecording().refused()     # asked for the first time, with windows there that have no titles
+    sys.executable = real_exe
+    check("...nor at a start: windows with no titles say no by themselves", first is True)
+    check("...a question that could not be asked is no yes: it stays refused, and is asked again later", kept is True, recording.no)
+    quartz.windows[0]["kCGWindowName"] = "Documents"
+    check("...and once titles come it is allowed, whatever macOS told this process at its start", recording.refused() is False and len(told) == 1, told)
+    quartz.windows = []
+    quartz.allowed = True
+    check("the desktop alone, allowed from the start: nothing to ask a new process", cap.ScreenRecording().refused() is False)
+    check("the screen is there to read", cap.screen_away() is False)
+    for why, session, asleep in (("locked", {"CGSSessionScreenIsLocked": True, "kCGSSessionOnConsoleKey": True}, False),
+                                 ("another account's", {"kCGSSessionOnConsoleKey": False}, False), ("asleep", {"kCGSSessionOnConsoleKey": True}, True)):
+        quartz.session, quartz.asleep = session, asleep
+        check(f"...and not while it is {why}", cap.screen_away() is True)
 finally:
     cap.sys = real_sys
-    del sys.modules["Quartz"]
+    cap.BROWSERS = cap.BrowserWindows()
+    del sys.modules["Quartz"], sys.modules["HIServices"]
 
 
 # ---------------------------------------------------------------- the screen loop
@@ -1058,6 +1260,48 @@ s.wants["skip_windows"] = []
 check("with no words there is nothing to look for, and nothing to warn of", until(lambda: s.caps.get("skip_limit") == ""), s.caps)
 stop.set()
 thread.join(timeout=3)
+# A Mac that has not allowed the screen, then has it locked, then lets it be read; and one whose browsers' private windows are untold
+seen = {"refused": True, "away": False}
+real = cap.RECORDING, cap.screen_away, cap.BROWSERS, cap.sys
+cap.RECORDING = types.SimpleNamespace(refused=lambda: seen["refused"], told=False)
+cap.screen_away = lambda: seen["away"]
+cap.BROWSERS = types.SimpleNamespace(unseen=lambda: True, waiting=lambda: False)
+cap.sys = _Mac()
+cap.FrontWindow = type("Readable", (), {"__init__": lambda self: setattr(self, "why", ""), "read": lambda self: None, "stack": lambda self: [], "limit": ""})
+FakeMSS.frames, FakeMSS.pos = [screen(BLUE)], 0
+s = Sender()
+stop_mac, thread_mac, out_mac = start(s)
+check("macOS refuses the screen: the server is told why", until(lambda: s.caps.get("screen_denied") is True), s.caps)
+time.sleep(0.3)
+check("...and nothing is grabbed nor sent", not s.of("frame") and FakeMSS.pos == 0, f"{len(s.of('frame'))} sent, {FakeMSS.pos} grabbed")
+seen.update(refused=False, away=True)
+check("...allowed, that is told", until(lambda: s.caps.get("screen_denied") is False), s.caps)
+time.sleep(0.3)
+check("...and with the screen locked still nothing is grabbed", not s.of("frame") and FakeMSS.pos == 0, FakeMSS.pos)
+seen["away"] = False
+check("...and back, the screen goes out with nothing started again", until(lambda: len(s.of("frame")) == 1), len(s.of("frame")))
+check("a browser's private windows untold: the server hears it, for the words' own line", until(lambda: s.caps.get("skip_limit") == "private"), s.caps)
+held = {"left": 4}
+cap.BROWSERS = types.SimpleNamespace(unseen=lambda: False, waiting=lambda: held.update(left=held["left"] - 1) or held["left"] > 0)
+one = Sender()
+one.wants["skip_windows"] = words("InPrivate")
+_, thread_one, out_one = start(one, once=True)
+thread_one.join(timeout=5)
+check("--once waits for a browser to say what its new window is, then sends the screen", not thread_one.is_alive() and len(one.of("frame")) == 1
+      and held["left"] <= 0, f"{len(one.of('frame'))} {held} {out_one.getvalue()[-200:]}")
+seen["refused"] = True
+one = Sender()
+_, thread_one, out_one = start(one, once=True)
+thread_one.join(timeout=5)
+check("--once with the screen refused: nothing is sent, and it says why", not thread_one.is_alive() and not one.of("frame")
+      and cap.t("Screen Recording is not allowed, so nothing was sent (--once)") in out_one.getvalue(), out_one.getvalue()[-300:])
+seen["refused"] = False
+cap.BROWSERS = types.SimpleNamespace(unseen=lambda: True, waiting=lambda: False)
+s.wants["skip_windows"] = words("Bitwarden")
+check("...and not while no word asks for them", until(lambda: s.caps.get("skip_limit") == ""), s.caps)
+stop_mac.set()
+thread_mac.join(timeout=3)
+cap.RECORDING, cap.screen_away, cap.BROWSERS, cap.sys = real
 check("...one that lists only the window in front is told apart in the log", cap.t("The windows behind the one in front cannot be listed here ({why}), so only that one is skipped", why="no list of windows") in out.getvalue(), out.getvalue()[-300:])
 # One read that breaks in the real FrontWindow, in the loop: said, and the skip works again at the next look
 broken = {"left": 2}

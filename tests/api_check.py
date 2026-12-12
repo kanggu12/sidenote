@@ -461,6 +461,12 @@ with TestClient(A.app, base_url="http://127.0.0.1:8777") as c:
                   got is not None and got["who"] == {**who, "host": "DESKTOP[31m"}, got and got.get("who"))
             check("...with when it connected, on the server's clock", got is not None and abs(got["since"] - at) < 5, got and got.get("since"))
             check("...and the API's status says the same", c.get("/api/v1/status").json()["capture"]["who"] == {**who, "host": "DESKTOP[31m"})
+            n = len(p.msgs)
+            cap.send_text(json.dumps({"type": "caps", "screen_denied": True, "skip_limit": "private"}))
+            got = p.wait(lambda m: m.get("type") == "capture" and (m.get("caps") or {}).get("screen_denied") is True, after=n)
+            check("a Mac that keeps the screen from it: told to the panels, and to the maintenance checks", got is not None and got["caps"].get("skip_limit") == "private"
+                  and next(x for x in c.get("/api/v1/check").json()["checks"] if x["id"] == "screen")["state"] == "bad", got and got.get("caps"))
+            cap.send_text(json.dumps({"type": "caps", "screen_denied": False, "skip_limit": ""}))
             with c.websocket_connect("ws://127.0.0.1:8777/ingest", headers=ORIGIN) as once:
                 once.send_text(json.dumps({"type": "hello", "info": "capture/win32", "once": True, "who": {**who, "host": "OTHER"}}))
                 time.sleep(0.3)

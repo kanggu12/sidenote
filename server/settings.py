@@ -44,7 +44,7 @@ TYPE_NAMES = {"mcq": "Multiple choice", "short": "Short answer", "essay": "Essay
 # sends no screen at all. The common password managers and the browsers' private windows. client/capture.py keeps a
 # copy for the moments before the server's word arrives, and tests/capture_skip.py checks the two are the same.
 SKIP_WINDOWS = ["1Password", "Bitwarden", "KeePass", "KeePassXC", "LastPass", "Dashlane", "Keeper", "Enpass",
-                "NordPass", "Proton Pass", "InPrivate", "Incognito", "Private Browsing", "시크릿", "사생활 보호"]
+                "NordPass", "Proton Pass", "InPrivate", "Incognito", "Private Browsing", "시크릿", "사생활 보호", "개인정보 보호 브라우징"]
 WORDS_MAX, WORD_MAX = 50, 60   # a list of free words: at most this many, each at most this many characters
 # Seconds on the clock a sentence of 5 s takes to be written down with each speech model, four threads, int8, on the test
 # PC with other work running: 0.29, 0.81 and 0.84 s for each second of speech (docs/DECISIONS.md, note 129). The live line

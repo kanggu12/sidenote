@@ -8,7 +8,7 @@ RTX 4090); the scripts and their data are not published. The suites that check w
 
 | Topic | Notes |
 |:---|:---|
-| [Capture, change detection and when an analysis runs](#capture-change-detection-and-when-an-analysis-runs) | [1](#note-1), [3](#note-3), [6](#note-6), [11](#note-11), [14](#note-14), [16](#note-16), [21](#note-21), [22](#note-22), [26](#note-26), [30](#note-30), [34](#note-34), [35](#note-35), [40](#note-40), [44](#note-44), [51](#note-51), [55](#note-55), [56](#note-56), [57](#note-57), [64](#note-64), [69](#note-69), [71](#note-71), [88](#note-88), [91](#note-91), [93](#note-93), [97](#note-97), [103](#note-103), [126](#note-126), [128](#note-128), [130](#note-130) |
+| [Capture, change detection and when an analysis runs](#capture-change-detection-and-when-an-analysis-runs) | [1](#note-1), [3](#note-3), [6](#note-6), [11](#note-11), [14](#note-14), [16](#note-16), [21](#note-21), [22](#note-22), [26](#note-26), [30](#note-30), [34](#note-34), [35](#note-35), [40](#note-40), [44](#note-44), [51](#note-51), [55](#note-55), [56](#note-56), [57](#note-57), [64](#note-64), [69](#note-69), [71](#note-71), [88](#note-88), [91](#note-91), [93](#note-93), [97](#note-97), [103](#note-103), [126](#note-126), [128](#note-128), [130](#note-130), [145](#note-145), [146](#note-146) |
 | [Choosing who answers (routing, handoff, spend) and what is sent](#choosing-who-answers-routing-handoff-spend-and-what-is-sent) | [2](#note-2), [10](#note-10), [10b](#note-10b), [48](#note-48), [49](#note-49), [50](#note-50), [53](#note-53), [54](#note-54), [71](#note-71), [77](#note-77), [78](#note-78), [81](#note-81), [88](#note-88), [89](#note-89), [117](#note-117), [127](#note-127), [140](#note-140), [141](#note-141), [142](#note-142) |
 | [The local model and the answer prompt](#the-local-model-and-the-answer-prompt) | [3](#note-3), [15](#note-15), [41](#note-41), [66](#note-66), [71](#note-71), [76](#note-76), [80](#note-80), [94](#note-94), [100](#note-100), [107](#note-107), [108](#note-108), [109](#note-109), [110](#note-110), [111](#note-111), [115](#note-115), [117](#note-117), [127](#note-127), [135](#note-135), [139](#note-139), [140](#note-140) |
 | [The agents](#the-agents) | [5](#note-5), [7](#note-7), [8](#note-8), [9](#note-9), [19](#note-19), [23](#note-23), [29](#note-29), [67](#note-67), [68](#note-68), [71](#note-71), [86](#note-86), [87](#note-87), [89](#note-89), [90](#note-90), [139](#note-139) |
@@ -377,6 +377,26 @@ never found a problem. Measured on CI's macOS 15 and 26:
   a cut or stretched picture. The displays' places and sizes are compared before each grab.
 
 `tests/mac_capture.py` checks these on a Mac, and `tests/mac_app_open.py` the built app before and after the permission.
+
+### <a id="note-146"></a>146. A Mac's private browser windows are told through Accessibility
+
+**Skip windows** goes by titles, and its default list names the browsers' private windows. The titles the window server
+gives on a Mac hold the page's name alone for Chrome, Edge and Safari, so none of their private windows was ever skipped
+there; Firefox writes it in its title. The title Accessibility gives has it: "Page - Google Chrome (Incognito)", "Page -
+Microsoft Edge (InPrivate)", "Page, Private Browsing" in Safari, each in the browser's own language.
+
+- The program asks a browser for its windows once for each new window, 5 to 70 ms, and keeps the answer with the window's
+  number: a window does not become private or stop being so.
+- A window in one list is found in the other by its place and the start of its title. Safari opens a private window right
+  over the one before it, where both showed one page with one title in one place, or one title began as the other did: both
+  lists come front first, so their order tells the two apart. Where even that does not say which, the window that may be the private one counts as it.
+- Only an answer whose title and place both agree is kept. The two lists are read some milliseconds apart, and a private
+  window that went on to another page in between matched an ordinary one that had its old title: kept, that had the window
+  sent for as long as it was open. Any other answer counts for the moment, and the browser is asked again.
+- Until its browser has answered, a new window holds the screen back, for up to 3 s: the screen that goes out late is the
+  smaller loss.
+- The permission is asked for from the menu bar icon alone, never at a start. Without it the rest of **Skip windows** works
+  and the panel says what cannot be told (`caps.skip_limit` `private`).
 
 ## Choosing who answers (routing, handoff, spend) and what is sent
 
