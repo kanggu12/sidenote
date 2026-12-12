@@ -20,6 +20,7 @@ on:
       - "tests/start_output.py"
       - "tests/mac_app_open.py"
       - "tests/mac_capture.py"
+      - ".github/mac_identity.sh"
       - ".github/look/windows.py"
       - ".github/workflows/desktop.yml"
   pull_request:
@@ -35,9 +36,13 @@ on:
       - "tests/start_output.py"
       - "tests/mac_app_open.py"
       - "tests/mac_capture.py"
+      - ".github/mac_identity.sh"
       - ".github/look/windows.py"
       - ".github/workflows/desktop.yml"
   workflow_call:       # release.yml builds the zips it attaches with this
+    secrets:
+      MAC_SIGN_P12: { required: false }
+      MAC_SIGN_PASSWORD: { required: false }
   workflow_dispatch:
 
 permissions:
@@ -101,6 +106,15 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 8
         run: python tests/mac_capture.py
+      # The project's own certificate, where this repository has it (a fork, and a pull request from one, builds without,
+      # signed by no one; a release of this repository's does not): macOS keeps a program's permissions by its signature, so they outlast an update (desktop/build.py, MAC_IDENTITY)
+      - name: The certificate the Mac apps are signed with
+        if: runner.os == 'macOS'
+        env:
+          SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
+          SIGN_NEEDED: ${{ startsWith(github.ref, 'refs/tags/v') && !github.event.repository.fork }}
+        run: .github/mac_identity.sh >> "$GITHUB_ENV"
       - name: Build, then start the build with --check
         run: python desktop/build.py
       - name: The Mac app opened as the Finder opens it, opened again while it runs, and quit as macOS quits it

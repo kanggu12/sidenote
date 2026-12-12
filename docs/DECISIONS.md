@@ -16,7 +16,7 @@ RTX 4090); the scripts and their data are not published. The suites that check w
 | [The panel](#the-panel) | [4](#note-4), [18](#note-18), [20](#note-20), [27](#note-27), [28](#note-28), [33](#note-33), [44](#note-44), [45](#note-45), [52](#note-52), [58](#note-58), [59](#note-59), [60](#note-60), [61](#note-61), [62](#note-62), [63](#note-63), [65](#note-65), [70](#note-70), [72](#note-72), [75](#note-75), [83](#note-83), [90](#note-90), [91](#note-91), [92](#note-92), [93](#note-93), [95](#note-95), [96](#note-96), [97](#note-97), [98](#note-98), [99](#note-99), [101](#note-101), [102](#note-102), [104](#note-104), [105](#note-105), [114](#note-114), [116](#note-116), [118](#note-118), [120](#note-120), [122](#note-122), [126](#note-126), [128](#note-128), [132](#note-132), [133](#note-133), [134](#note-134) |
 | [Speech](#speech) | [12](#note-12), [13](#note-13), [17](#note-17), [31](#note-31), [32](#note-32), [46](#note-46), [106](#note-106), [129](#note-129), [131](#note-131), [136](#note-136), [137](#note-137), [143](#note-143), [144](#note-144) |
 | [Security and isolation](#security-and-isolation) | [18](#note-18), [28](#note-28), [37](#note-37), [38](#note-38), [39](#note-39), [43](#note-43), [47](#note-47), [85](#note-85), [87](#note-87), [116](#note-116), [124](#note-124) |
-| [Deployment and packaging](#deployment-and-packaging) | [23](#note-23), [24](#note-24), [25](#note-25), [36](#note-36), [39](#note-39), [73](#note-73), [74](#note-74), [87](#note-87), [90](#note-90), [112](#note-112), [113](#note-113), [119](#note-119), [121](#note-121), [123](#note-123), [124](#note-124), [125](#note-125), [138](#note-138), [143](#note-143) |
+| [Deployment and packaging](#deployment-and-packaging) | [23](#note-23), [24](#note-24), [25](#note-25), [36](#note-36), [39](#note-39), [73](#note-73), [74](#note-74), [87](#note-87), [90](#note-90), [112](#note-112), [113](#note-113), [119](#note-119), [121](#note-121), [123](#note-123), [124](#note-124), [125](#note-125), [138](#note-138), [143](#note-143), [147](#note-147) |
 
 A note that a later one replaces starts with "Superseded by note N". Its text is kept as it was: it says how that part
 worked before note N and why, which is often the reason for what replaced it. What holds now is in note N.
@@ -2866,3 +2866,17 @@ server started again. A look that finds the service without the server's model l
 look goes on saying what speech is while that load is followed. A chart's upgrade can meet either side at 0.14.1: an old
 server asks with the model alone and is answered as that release's service answered, once the load is settled; an old
 service, which loads in the request (no `wanted` in its health), is waited for as long as a load may take.
+
+### <a id="note-147"></a>147. The Mac apps carry one signature from release to release
+
+macOS keeps a permission for the program that was given it, and knows the program by what its signature asks of it. An app
+signed by no one (ad hoc, as PyInstaller leaves it) is known by the hash of its code, which every build changes: after an
+update Screen Recording looked on in System Settings and was off, and had to be taken out of the list and given again.
+Signed with a certificate, it is known by its identifier and that certificate. Measured on CI's macOS 15 with two builds
+of different code: the permission outlived the second build with the certificate, and was gone without it.
+
+The certificate is the project's own, self-signed, since Apple's costs a yearly membership. It does not change what
+Gatekeeper says of an app a browser downloaded; that takes Apple's certificate and a notarized build. It is kept as two
+secrets of the repository, which only the desktop workflow reads (`.github/mac_identity.sh`), in a keychain that ends with
+the run. A fork, or a pull request from one, has none and builds ad hoc, as before; a release of this repository's fails
+without it. Losing it, or a new one, costs each user the permission once more.

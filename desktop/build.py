@@ -132,6 +132,12 @@ def version() -> str:
     return re.search(r'^VERSION = "([^"]+)"', (ROOT / "server" / "version.py").read_text(encoding="utf-8"), re.M)[1]
 
 
+# Who signs the Mac apps: a certificate of this project's own in the keychain (the desktop workflow puts it there), or "-" for
+# no one. It is no Apple certificate and vouches for nothing to a new Mac, which asks the same the first time either way. What
+# it changes is the next version: macOS keeps Screen Recording for a program by its signature, and one signed by no one is
+# known by its exact bytes, so every update lost the permission while System Settings went on showing it as allowed.
+MAC_IDENTITY = os.environ.get("SIDENOTE_MAC_IDENTITY", "").strip() or "-"
+
 # The first bytes of a Mach-O file: 32- and 64-bit, and a universal one holding several
 MACH_O = (b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
 
@@ -156,8 +162,8 @@ def mac_minimum(app: Path) -> str:
 
 
 def mac_bundle(app: Path, names: dict | None = None) -> None:
-    """Info.plist as MAC_PLIST, the version and the oldest macOS it starts on say, then the app signed again (ad hoc,
-    as PyInstaller signed it): a changed Info.plist breaks the signature, and macOS on Apple silicon refuses to start
+    """Info.plist as MAC_PLIST, the version and the oldest macOS it starts on say, then the app signed again
+    (MAC_IDENTITY): a changed Info.plist breaks the signature, and macOS on Apple silicon refuses to start
     unsigned code. Finder then says which macOS the app needs, where it would otherwise fail to start."""
     import plistlib
     plist = app / "Contents" / "Info.plist"
@@ -169,8 +175,12 @@ def mac_bundle(app: Path, names: dict | None = None) -> None:
         info["LSMinimumSystemVersion"] = oldest
     plist.write_bytes(plistlib.dumps(info))
     print(f"Info.plist: macOS {oldest or '(no minimum found)'} or newer, version {version()}")
-    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", MAC_IDENTITY, str(app)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    said = subprocess.run(["codesign", "-d", "-r-", str(app)], capture_output=True, text=True).stdout.strip()
+    print(f"macOS knows it by: {said}")
+    if MAC_IDENTITY != "-" and "certificate" not in said:
+        raise SystemExit(f"{app} is not known by the certificate it was signed with")
 
 
 def mac_capture_check(exe: Path, capture_cmd: list[str] | None = None) -> None:

@@ -949,6 +949,31 @@ else:
         if cli and alive(cli):
             os.kill(cli, signal.SIGKILL)
 
+print("[the certificate the Mac apps are signed with (.github/mac_identity.sh)]")
+if sys.platform == "win32":
+    print("  skipped: a shell script of the Mac's build")
+else:
+    with tempfile.TemporaryDirectory() as d:
+        tools = Path(d) / "tools"
+        tools.mkdir()
+        # macOS's own `security`, in which one step fails when it is told to
+        (tools / "security").write_text('#!/bin/sh\n[ "$1" = "$FAILS" ] && { echo "security: $1 failed" >&2; exit 1; }\n'
+                                        'case "$1" in find-certificate) echo PEM ;; find-identity) echo \'  1) 0A1B "Sidenote"\' ;; esac\nexit 0\n')
+        (tools / "sudo").write_text('#!/bin/sh\nexec "$@"\n')
+        for f in tools.iterdir():
+            f.chmod(0o755)
+
+        def identity(**more):
+            environ = {"PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": d, "SIGN_P12": "cDEy", "SIGN_PASSWORD": "x", "FAILS": "", **more}
+            r = subprocess.run(["bash", str(ROOT / ".github" / "mac_identity.sh")], env=environ, capture_output=True, text=True, timeout=30)
+            return r.returncode, r.stdout.strip()
+        got = identity()
+        check("the identity is named for the build", got == (0, "SIDENOTE_MAC_IDENTITY=Sidenote"), got)
+        got = {step: identity(FAILS=step) for step in ("create-keychain", "import", "set-key-partition-list", "add-trusted-cert")}
+        check("...and a step that fails ends it, whichever it is", all(code == 1 and not said for code, said in got.values()), got)
+        got = [identity(SIGN_P12=""), identity(SIGN_P12="", SIGN_NEEDED="true")]
+        check("with no certificate a fork builds without, and a release of this repository's does not", got == [(0, ""), (1, "")], got)
+
 print("[the icon the Windows shortcut wears]")
 from PIL import Image, ImageChops  # noqa: E402
 from desktop import build as desktop_build  # noqa: E402

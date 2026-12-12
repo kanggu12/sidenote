@@ -352,9 +352,9 @@ in the tray or the menu bar; the rest of this section is the Docker setup.
 **Updating the app.** Quit Sidenote from its icon first: a running app keeps its files in use, and unpacking over it leaves
 a folder half old and half new. Delete the old `Sidenote` folder (`Sidenote.app` on a Mac) and unpack the new one in its
 place; the answers, the settings and the speech models stay in the data folder, and the local models in Ollama. On a Mac,
-Screen Recording was given to the build you had: after an update, remove Sidenote from **Screen & System Audio Recording**
-(**Screen Recording** on macOS 14) with **−**, open Sidenote, allow it again, then quit Sidenote from its menu bar icon and
-open it again.
+what you allowed stays allowed from one release to the next, from 0.15.0 on. Coming from 0.14.5 or older it has to be given
+once more: remove Sidenote from **Screen & System Audio Recording** (**Screen Recording** on macOS 14) with **−**, open
+Sidenote, and allow it.
 
 **Removing the app.** Quit it and delete its folder (or `Sidenote.app`), then the data folder (`%LOCALAPPDATA%\Sidenote`,
 `~/Library/Application Support/Sidenote` or `~/.local/share/sidenote`), which holds the answers, the settings, the logs and

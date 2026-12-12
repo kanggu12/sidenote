@@ -57,6 +57,9 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     permissions:
       contents: read
+    secrets:          # the certificate the Mac apps are signed with, for desktop.yml alone
+      MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+      MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
 
   release:
     needs: [notes, checks, chart, desktop]

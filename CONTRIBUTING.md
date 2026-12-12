@@ -126,9 +126,9 @@ SIDENOTE_DATA_DIR=/tmp/sidenote-dev .venv/bin/python -m desktop --port 8800 --no
 Then open http://127.0.0.1:8800. Its own port and data folder keep it apart from an installed app, whose panel it
 would otherwise open. `SIDENOTE_ANALYZER=mock` and `--no-capture` run it with stand-in models and no capture program.
 `desktop/build.py` builds the app itself with PyInstaller, on the system it is for: `Sidenote.exe`, `Sidenote.app` (an
-app bundle, signed ad hoc) or the Linux folder, and then the capture program alone the same way
-(`desktop/capture_main.py`: `Sidenote-Capture.exe`, `Sidenote-Capture.app`, `Sidenote-Capture`), each started with
-`--check` before it is zipped. CI builds all of them (`.github/workflows/desktop.yml`), and the Mac build also runs both
+app bundle, signed ad hoc where `SIDENOTE_MAC_IDENTITY` names no certificate) or the Linux folder, and then the capture
+program alone the same way (`desktop/capture_main.py`: `Sidenote-Capture.exe`, `Sidenote-Capture.app`,
+`Sidenote-Capture`), each started with `--check` before it is zipped. CI builds all of them (`.github/workflows/desktop.yml`), and the Mac build also runs both
 capture programs against its server.
 
 To work with a real local model, run [Ollama](https://ollama.com), pull a model (`ollama pull gemma4:e4b`), and start the
