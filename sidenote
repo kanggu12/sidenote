@@ -156,9 +156,10 @@ if [ "$(uname -s)" = Darwin ]; then ON_MAC=1; else ON_MAC=0; fi   # a Mac reads 
 CAPTURE_VENV="$PWD/.venv-capture"
 # Docker refuses a CPU limit above the machine's cores, and the server would not start on a 6-core WSL: the defaults come
 # down to what is there. What .env or the environment sets is left as it is.
-# nproc is Linux's. A Mac has none, and there Docker runs in a VM with fewer CPUs than the Mac has (Docker Desktop's
-# setting): Docker itself says how many it has. With neither answering, the limits stay as compose.yaml has them
-CORES="$(nproc 2>/dev/null || docker info --format '{{.NCPU}}' 2>/dev/null || true)"
+# On a Mac Docker runs in a VM with fewer CPUs than the Mac has (Docker Desktop's setting), and only Docker says how many:
+# Homebrew's coreutils puts an nproc there that counts the Mac's own, and a limit above the VM's kept the server from
+# starting. With nothing answering, the limits stay as compose.yaml has them
+CORES="$( { [ "$ON_MAC" = 0 ] && nproc 2>/dev/null; } || docker info --format '{{.NCPU}}' 2>/dev/null || true)"
 case "$CORES" in ''|*[!0-9]*) CORES=8 ;; esac
 if [ "$CORES" -gt 0 ] && [ "$CORES" -lt 8 ]; then
   export SIDENOTE_CPUS="$(setting SIDENOTE_CPUS "$CORES")" SIDENOTE_LLM_CPUS="$(setting SIDENOTE_LLM_CPUS "$CORES")"

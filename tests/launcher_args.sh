@@ -217,6 +217,8 @@ echo "${COMPOSE_PROFILES:-}" >> "$FAKE/state/profiles"
 ollama_list() { if [ -f "$FAKE/state/llm-models" ]; then cat "$FAKE/ollama-list"; else echo 'NAME    ID    SIZE    MODIFIED '; fi; }
 case "$1" in
   info) [ -f "$FAKE/state/docker-off" ] && exit 1
+        # how many CPUs Docker has, from state/ncpu: a Mac's Docker runs in a VM with fewer than the Mac's own
+        if [[ $* == *NCPU* ]]; then cat "$FAKE/state/ncpu" 2>/dev/null; exit 0; fi
         [ -f "$FAKE/state/rootless" ] && echo '["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]'
         if [ -f "$FAKE/state/docker-denied" ]; then
           echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2; exit 1
