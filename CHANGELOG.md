@@ -6,6 +6,62 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-13
+
+A Mac's own release: its sound with no driver, its permissions said and kept, and private browser windows left out there too.
+
+### Added
+
+- **The sound a Mac plays is captured as it is**, with no driver and no change to the output: macOS hands it over under the
+  permission the screen has. Before, it took a loopback driver such as BlackHole, and even then no sound was recorded, as
+  Core Audio refused what the program asked for. `--audio-device` still names an input.
+- **What macOS has not allowed is said, and the capture begins by itself once it is.** Without Screen Recording the program
+  sent the bare desktop picture as the screen. Now nothing is sent; the panel's cards and band and the menu bar icon name the
+  permission, with a way to the right page of System Settings, and nothing has to be opened again.
+- **Private windows of Chrome, Edge and Safari are skipped on a Mac**, where their titles do not say what they are. It takes
+  **Accessibility**, asked for from **Allow Accessibility…** in the menu bar icon; until then a note under **Skip windows**
+  says they cannot be told. The default words gain Safari's in Korean.
+- The app on a Mac and on Linux takes `SIDENOTE_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the proxy settings from your login
+  shell, beside its `PATH` (not a SOCKS proxy, which the CLIs cannot use).
+- With Docker on a Mac and Ollama for Mac, the panel's **Local model** card can download a missing model.
+
+### Changed
+
+- The Mac apps are signed with one certificate of the project's own, so Screen Recording stays allowed across updates from
+  this release on. Coming from 0.14.5 or older it has to be allowed once more: take Sidenote out of the list with **−** first.
+  macOS still asks about an app a browser downloaded.
+- On a Mac the panel, the launcher and the menus say the menu bar icon where they said the tray icon, and the list of keys
+  names Control, Option and Command.
+- The guides' commands can be pasted into a Mac's Terminal as they are: its shell took the words after them for arguments.
+  **Docker on a Mac** has a section of its own, with Ollama set up before `install`.
+
+### Fixed
+
+- On a Mac, the screen was sent at half its sharpness from a Retina display, and kept the old size after a display was
+  plugged in or changed its resolution.
+- A locked or sleeping Mac, or one with another account in front, was captured as a screen.
+- On a Mac the app never heard of a new release and showed no plan usage: it checked the servers' certificates against a file
+  that is not there.
+- Claude Code's plan and usage are read from the Mac's Keychain, where its login is.
+- A second account's app on one PC opened the first account's panel. It runs beside it now, on a port of its own.
+- Opened again right after it was ended by force, the app left nothing running.
+- On a Mac, the app opened again in the second after a quit did not start, as with **Quit & Reopen** in System Settings.
+- With a proxy set in the environment, the model's server on this PC was asked through it and seemed not to answer, the
+  capture program did not connect, and a SOCKS proxy kept the server from starting.
+- The app started Ollama at the address `OLLAMA_HOST` names for the `ollama` command, where the server does not look.
+- In the app, **Download** on the **Local model** card did nothing for a model Sidenote has no profile of: the card gives
+  Ollama's own command for it.
+- The app quit from its icon while its server was still starting opened the panel first and ended only then.
+- The app on a Mac could run out of open files with many connections.
+- A sound device that stops answering no longer holds the sound capture for ever.
+- A CLI of Claude Code or Codex that ends before it has read the question is told by its own error instead of "Broken pipe".
+- With a model server of one's own, the panel, `./sidenote status`, `doctor` and Maintenance name its address in place of
+  commands that cannot help, and `up` removes the model container it no longer uses.
+- `./sidenote capture` on a Mac or Linux no longer says the capture started when it ended at once.
+- `./sidenote restore` takes a backup that Safari has unpacked to a `.tar`, and a backup made on a Mac holds no stray files.
+- In Safari, a dropdown takes the keyboard when it is clicked, Escape that ends a syllable being typed closes nothing, and a
+  file saved after Safari's question is not lost.
+
 ## [0.14.5] - 2026-12-01
 
 Fixes from a look over the whole of Sidenote: what the server could not take, what the launcher started and left, the
@@ -1251,7 +1307,8 @@ Code answers come in a language you choose when nothing names one, Python by def
 
 The first public release: the app for Windows and Linux, the Docker setup, the Helm chart and the capture program.
 
-[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.14.5...HEAD
+[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/kanggu12/sidenote/compare/v0.14.5...v0.15.0
 [0.14.5]: https://github.com/kanggu12/sidenote/compare/v0.14.4...v0.14.5
 [0.14.4]: https://github.com/kanggu12/sidenote/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/kanggu12/sidenote/compare/v0.14.2...v0.14.3
