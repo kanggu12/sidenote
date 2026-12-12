@@ -28,6 +28,7 @@ What differs from the Docker setup (compose.yaml), as server_env() sets it; a SI
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import http.client
 import importlib
@@ -606,6 +607,31 @@ def health(port: int, timeout: float = 1.5) -> dict | None:
     return body if isinstance(body, dict) and body.get("ok") is True and "analyzer" in body else None
 
 
+def instance_of(data: Path) -> str:
+    """The name the server this copy of the app starts gives in /health: this account's and this data folder's. Two accounts
+    on one PC have an app each and one port between them."""
+    who = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "")
+    return hashlib.sha256(f"{who}|{data}".encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def another_port(port: int) -> int:
+    """The first free port after `port`, for a second account's app: the first one's server has `port`, and its panel shows
+    that account's screens and answers."""
+    for other in range(port + 1, port + 20):
+        if port_free(other):
+            return other
+    return free_port()
+
+
+def running_port(data: Path, port: int) -> int:
+    """The port the copy of the app that runs on this data folder took (app.port), `port` when it says none."""
+    try:
+        said = int((data / "app.port").read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return port
+    return said if 0 < said < 65536 else port
+
+
 def port_free(port: int) -> bool:
     """Nothing listens on the port. Asked by connecting, not by binding: a bind also fails for the connections a
     server that just stopped left behind (TIME_WAIT), which the next server's own bind passes."""
@@ -815,12 +841,12 @@ def run(args) -> int:
     data = data_dir()
     logs = data / "logs"
     log = CappedLog(logs / "app.log")
-    port = args.port
-    url = f"http://127.0.0.1:{port}"
+    port, mine = args.port, instance_of(data)
     lock = only_one(data)
     if lock is None:                     # another copy of the app: running, starting or closing down
+        theirs = running_port(data, port)
         try:
-            lock, opened = other_copy(data, port, url, args.no_browser, log)
+            lock, opened = other_copy(data, theirs, f"http://127.0.0.1:{theirs}", args.no_browser, log)
         except KeyboardInterrupt:        # stopped while it waited (SIGTERM, Ctrl+C): nothing of its own to stop yet
             log.close()
             return 0
@@ -830,7 +856,21 @@ def run(args) -> int:
         say("the other copy has ended; starting in its place", log)
         if opened:
             args.no_browser = True       # the panel opened on that copy connects to this one's server by itself
-    elif health(port):                   # a Sidenote server that no copy of the app started (Docker's): its panel
+    answer = health(port)
+    if answer and answer.get("instance") == mine:
+        # This copy's own server with no app over it: the app was ended by force a moment ago, and the server sees that within
+        # a second or so and closes down. Taken for Docker's, its panel was opened, this start ended, and then so did the
+        # server: nothing ran. Waited for instead
+        say("the server of a copy that was ended is closing down; waiting for it", log)
+        wait_for(lambda: health(port) is None and port_free(port), timeout=20, every=0.25)
+        answer = health(port)
+    if answer and answer.get("instance", mine) != mine:
+        # another account's app on this PC: its panel is that account's screens and answers, so this one runs beside it
+        port = another_port(port)
+        say(f"another account's Sidenote has the port; this one takes {port}", log)
+        answer = None
+    url = f"http://127.0.0.1:{port}"
+    if answer:                           # a Sidenote server that no copy of the app started (Docker's): its panel
         say("a Sidenote server the app did not start answers on this port (Docker's?): "
             + ("" if args.no_browser else "opened its panel, ") + "no capture program started", log)
         if not args.no_browser:
@@ -842,7 +882,12 @@ def run(args) -> int:
                port=port), log, title=t("Sidenote could not start"))
         log.close()
         return 1
+    try:
+        (data / "app.port").write_text(str(port), encoding="ascii")   # where a second start finds this one (running_port)
+    except OSError:
+        pass
     env = server_env(os.environ, data, port)
+    env["SIDENOTE_INSTANCE"] = mine
     # The server alone gets the token that lets this program ask it to close down (ask_server_to_stop)
     token = secrets.token_urlsafe(24)
     # The server writes server.log itself; what it prints also covers what comes before that file is open (an
@@ -890,6 +935,27 @@ def run(args) -> int:
         quit_early = lambda: capture is not None and (capture.leaving or capture.exited() == 0)
         ready = lambda: health(port) is not None or server.exited() is not None or quit_early()
         wait_for(ready, timeout=180)
+        if not quit_early() and (health(port) or {}).get("instance", mine) != mine:
+            # Another account's app, started in the same seconds, had its server up first: the port looked free to both. Its
+            # panel is that account's; this one's server and capture program (which connects to no server but its own,
+            # SIDENOTE_INSTANCE) start again beside it
+            server.stop()
+            port = another_port(port)
+            url = f"http://127.0.0.1:{port}"
+            say(f"another account's Sidenote took the port meanwhile; this one takes {port}", log)
+            try:
+                (data / "app.port").write_text(str(port), encoding="ascii")
+            except OSError:
+                pass
+            server.env["SIDENOTE_PORT"] = str(port)
+            server.cmd = role_cmd("--serve", "--port", str(port))
+            server.start()
+            if capture is not None:
+                capture.proc.kill()      # connected to nothing yet, so nothing of it to close down
+                capture.proc.wait(5)
+                capture.cmd[capture.cmd.index("--server") + 1] = f"ws://127.0.0.1:{port}/ingest"
+                capture.start()
+            wait_for(ready, timeout=180)
         if quit_early():                 # from its icon, before the server was up: no panel to open, and nothing to wait for
             say("the capture program was quit; stopping", log)
             return 0
@@ -907,7 +973,8 @@ def run(args) -> int:
         return 0
     finally:
         if capture is not None and capture.exited() is None and not capture.leaving:
-            ask_capture_to_quit(port)
+            if (health(port) or {}).get("instance", mine) == mine:   # another account's server would end that account's
+                ask_capture_to_quit(port)
             if not wait_for(lambda: capture.leaving or capture.exited() is not None, timeout=5):
                 capture.stop()
         server.stop(ask=lambda: ask_server_to_stop(port, token))

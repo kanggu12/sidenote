@@ -1713,6 +1713,9 @@ class Sender:
 
     def _ensure(self) -> websocket.WebSocket:
         if self._ws is None:
+            own = os.environ.get("SIDENOTE_INSTANCE")   # the desktop app's: its server's name, as /health says it
+            if own and server_instance(self.url) not in (own, None):
+                raise ConnectionError("another account's server is on this port")   # two accounts' apps started at once
             this_pc_past_proxy()
             ws = websocket.create_connection(self.url, max_size=None, timeout=5)
             ws.settimeout(None)   # the timeout is for connecting; a read waits as long as it takes
@@ -3086,6 +3089,18 @@ def this_pc_past_proxy() -> None:
     if any(os.environ.get(k) or os.environ.get(k.upper()) for k in ("http_proxy", "https_proxy", "all_proxy")):
         said = [h.strip() for h in (os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or "").split(",") if h.strip()]
         os.environ["no_proxy"] = ",".join(said + [h for h in ("127.0.0.1", "localhost", "::1") if h not in said])
+
+
+def server_instance(server: str) -> str | None:
+    """Which copy of the desktop app the server at this ingest address belongs to, as its /health says ("" for one no app
+    started); None when it does not answer."""
+    import urllib.request
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(panel_url(server).rstrip("/") + "/health", timeout=5) as r:
+            return str(json.loads(r.read() or b"{}").get("instance") or "")
+    except Exception:
+        return None
 
 
 def panel_url(server: str) -> str:

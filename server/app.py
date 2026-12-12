@@ -3893,6 +3893,9 @@ def create_app() -> FastAPI:
                 # Each of Sidenote's own services answers /health with ok and its name (the speech service and the code
                 # runner too), so one probe and one line of ./sidenote status read them all
                 "service": "server",
+                # which copy of the app started it (desktop/app.py, instance_of): a second account's app on the same PC
+                # meets this server on the port, and has to know it is not its own
+                **({"instance": CONFIG.instance} if CONFIG.instance else {}),
                 "version": VERSION,       # which release this server's code is (server/version.py)
                 "build": panel_build(),   # which panel this server serves (./sidenote version)
                 "analyzer": CONFIG.analyzer,

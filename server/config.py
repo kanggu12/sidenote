@@ -142,6 +142,7 @@ class Config:
     # Started by the desktop app (desktop/app.py), not by ./sidenote: the panel's directions then name what the app
     # has (a terminal for the agent's own login, Ollama to install) instead of the launcher's commands.
     desktop: bool = env_bool("SIDENOTE_DESKTOP", False)
+    instance: str = env_str("SIDENOTE_INSTANCE", "")   # which copy of the app this server belongs to, as /health says it
     # The first request after a start loads the model into GPU memory (tens of seconds).
     # The whole of one agent turn, not the quiet between its lines: a turn that keeps writing held the
     # worker and the session for 923 s and 130,000 output tokens once.

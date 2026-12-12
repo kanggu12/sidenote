@@ -9,6 +9,7 @@ import http.server
 import io
 import json
 import os
+import random
 import re
 try:
     import resource                  # what a process may hold; Windows has none
@@ -37,6 +38,15 @@ def check(name, ok, detail=""):
 
 
 from desktop import app  # noqa: E402
+
+
+def quiet_port() -> int:
+    """A free port with free ones after it, below those the system hands out for outgoing connections: the app takes the next
+    port when another account has the first, and one of those was in use a moment later."""
+    for port in random.sample(range(20000, 30000), 200):
+        if all(app.port_free(port + i) for i in range(4)):
+            return port
+    return app.free_port()
 
 print("[the server's environment on the host]")
 env = app.server_env({"PATH": "/bin"}, Path("/data/sn"), 8800)
@@ -236,6 +246,41 @@ for platform, environ, runs in (("win32", {}, True), ("linux", {"DISPLAY": ":0"}
 with mock.patch.object(sys, "platform", "darwin"):
     check("on macOS the app says where Screen Recording is allowed and that it covers the sound too",
           all(w in app.capture_supported()[1] for w in ("Screen Recording", "the sound this Mac plays")), app.capture_supported())
+
+# Its connection to the server: past a proxy set for the internet, and to no other account's server on the port
+class Ingest(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.append(self.path)
+        body = json.dumps({"ok": True, "instance": "hers"}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_CONNECT(self):
+        asked.append("CONNECT " + self.path)
+        self.send_error(502)
+
+    def log_message(self, *_):
+        pass
+
+
+asked = []
+ingest = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingest)
+threading.Thread(target=ingest.serve_forever, daemon=True).start()
+here = f"127.0.0.1:{ingest.server_address[1]}"
+for what, environ, want in (("a proxy set", {"http_proxy": f"http://{here}", "no_proxy": "example.com"}, ["/ingest"]),
+                            ("its own app's server", {"SIDENOTE_INSTANCE": "hers"}, ["/health", "/ingest"]),
+                            ("another account's server on the port", {"SIDENOTE_INSTANCE": "his"}, ["/health"])):
+    asked.clear()
+    with mock.patch.dict(os.environ, environ):
+        try:
+            capture.Sender(f"ws://{here}/ingest")._ensure()
+        except Exception:                # the stand-in speaks no websocket: what it was asked is what counts
+            pass
+    check(f"the capture program with {what}: {'connects to it directly' if want[-1] == '/ingest' else 'does not connect'}", asked == want, asked)
+ingest.shutdown()
+ingest.server_close()
 
 print("[the order the app ends in on a Mac: the process macOS counts as the app last]")
 if sys.platform == "win32":
@@ -735,6 +780,96 @@ else:
               code == 0 and took < 8 and not app.wait_for(lambda: app.port_free(port) is False, timeout=2),
               f"exit {code} after {took:.1f} s")
 
+print("[two accounts' apps on one PC, and the app opened again right after it was ended by force]")
+if sys.platform == "win32":
+    print("  skipped: it runs on Linux and macOS here")
+else:
+    with tempfile.TemporaryDirectory() as d:
+        # the app as macOS runs it: no PR_SET_PDEATHSIG, so its server looks for its parent now and then (_end_with_parent:
+        # once a second there, every 3 s here, so that the server is surely still there when the app is opened again)
+        mac_app = Path(d) / "mac_app.py"
+        mac_app.write_text("import sys\nfrom desktop import app\napp._PRCTL = None\n"
+                           "looks = app._end_with_parent\napp._end_with_parent = lambda: looks(3.0)\n"
+                           "app.role_cmd = lambda *a: [sys.executable, __file__, *a]\nraise SystemExit(app.main())\n", encoding="utf-8")
+        opened_by = Path(d) / "browser.sh"
+        opened_by.write_text('#!/bin/sh\necho "$1" >> "$OPENED"\n')
+        opened_by.chmod(0o755)
+
+        def mac(port: int, data: Path, *more, capture=False):
+            data.mkdir(exist_ok=True)
+            env = dict(os.environ, SIDENOTE_ANALYZER="mock", SIDENOTE_TRANSCRIBER="null", SIDENOTE_DATA_DIR=str(data),
+                       PYTHONPATH=str(ROOT), BROWSER=str(opened_by), OPENED=str(data / "opened"))
+            return subprocess.Popen([sys.executable, str(mac_app), "--port", str(port), *(() if capture else ("--no-capture",)), *more], cwd=str(ROOT),
+                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def log_of(data: Path) -> str:
+            f = data / "logs" / "app.log"
+            return f.read_text() if f.is_file() else ""
+        port, hers, his = quiet_port(), Path(d) / "hers", Path(d) / "his"
+        first = mac(port, hers, "--no-browser")
+        app.wait_for(lambda: app.health(port) is not None, timeout=60)
+        second = mac(port, his)
+        app.wait_for(lambda: (his / "opened").is_file(), timeout=60)
+        at = app.running_port(his, port)
+        opened = (his / "opened").read_text().split() if (his / "opened").is_file() else []
+        check("a second account's app takes a port of its own and opens its own panel, not the first account's",
+              second.poll() is None and at != port and opened == [f"http://127.0.0.1:{at}"]
+              and (app.health(at) or {}).get("instance") == app.instance_of(his)
+              and (app.health(port) or {}).get("instance") == app.instance_of(hers), [port, at, opened, log_of(his)])
+        again = mac(port, his)
+        check("...and, opened again, its own panel once more", ended(again, 30) == 0
+              and (his / "opened").read_text().split() == [f"http://127.0.0.1:{at}"] * 2, (his / "opened").read_text())
+        second.send_signal(signal.SIGTERM)
+        check("...and each stops on its own", ended(second) == 0 and app.health(port) is not None, f"exit {second.returncode}")
+        first.kill()             # Force Quit: its server is left, and sees within a second that the app is gone
+        first.wait()
+        time.sleep(0.2)
+        back = mac(port, hers)
+        check("opened again at once after a Force Quit, the app waits for its old server to close and runs",
+              app.wait_for(lambda: "the server is up" in "".join(log_of(hers).split("waiting for it")[1:]), timeout=60)
+              and back.poll() is None and app.health(port) is not None, log_of(hers))
+        back.send_signal(signal.SIGTERM)
+        check("...and stops as any start does", ended(back) == 0, f"exit {back.returncode}")
+        # Quit from its icon while the server still loads: the panel was opened, the server up, and only then did it all end
+        early = Path(d) / "early.py"
+        early.write_text("import os, sys\nfrom desktop import app\nif '--capture' in sys.argv:\n    raise SystemExit(0)\n"
+                         "app.capture_supported = lambda: (True, '')\napp.role_cmd = lambda *a: [sys.executable, __file__, *a]\n"
+                         "raise SystemExit(app.main())\n", encoding="utf-8")
+        data = Path(d) / "early"
+        env = dict(os.environ, SIDENOTE_ANALYZER="mock", SIDENOTE_TRANSCRIBER="null", SIDENOTE_DATA_DIR=str(data), PYTHONPATH=str(ROOT),
+                   BROWSER=str(opened_by), OPENED=str(Path(d) / "early-opened"))
+        quick = subprocess.Popen([sys.executable, str(early), "--port", str(app.free_port())], cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        check("quit before its server is up, the app ends and opens no panel", ended(quick, 30) == 0 and not (Path(d) / "early-opened").exists()
+              and "the server is up" not in log_of(data), log_of(data))
+        # Both accounts' apps at once, as at a sign-in: the port looks free to the two while their servers load
+        port, hers, his = quiet_port(), Path(d) / "hers too", Path(d) / "his too"
+        # each with a stand-in for the capture program, which says what it was started with and stays
+        mac_app.write_text(mac_app.read_text().replace("raise SystemExit(", """
+import os, pathlib, time
+if "--capture" in sys.argv:
+    with open(os.environ["SIDENOTE_DATA_DIR"] + "/captures", "a") as f:
+        f.write(sys.argv[sys.argv.index("--server") + 1] + "\\n")
+    time.sleep(120)
+app.capture_supported = lambda: (True, "")
+raise SystemExit(""", 1), encoding="utf-8")
+        pair = [(mac(port, hers, capture=True), hers), (mac(port, his, capture=True), his)]
+        app.wait_for(lambda: all((data / "opened").is_file() for _, data in pair), timeout=90)
+        at = [app.running_port(data, port) for _, data in pair]
+        check("two accounts' apps started at once: each has a server and a panel of its own",
+              sorted(at)[0] == port and len(set(at)) == 2 and all(p.poll() is None and (data / "opened").is_file()
+              and (data / "opened").read_text().split() == [f"http://127.0.0.1:{a}"]
+              and (app.health(a) or {}).get("instance") == app.instance_of(data) for (p, data), a in zip(pair, at)), [port, at, log_of(hers), log_of(his)])
+        went = [(data / "captures").read_text().split() if (data / "captures").is_file() else [] for _, data in pair]
+        check("...and its capture program is the one for that server", all(w and w[-1] == f"ws://127.0.0.1:{a}/ingest" for w, a in zip(went, at)), [went, at])
+        if sys.platform.startswith("linux"):
+            told = []
+            for a in at:
+                pid = subprocess.run(["pgrep", "-f", f"mac_app.py --serve --port {a}"], capture_output=True, text=True).stdout.split()
+                told += [line for line in Path(f"/proc/{pid[0]}/environ").read_bytes().decode("utf-8", "replace").split("\0") if line.startswith("SIDENOTE_PORT=")] if pid else ["none"]
+            check("...and each server knows its port", told == [f"SIDENOTE_PORT={a}" for a in at], told)
+        for p, _ in pair:
+            p.send_signal(signal.SIGTERM)
+        check("...and both stop", [ended(p) for p, _ in pair] == [0, 0], [p.returncode for p, _ in pair])
 
 print("[as many open files as the server counts on]")
 if sys.platform == "win32":
