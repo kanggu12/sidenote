@@ -241,7 +241,7 @@ with tempfile.TemporaryDirectory() as d:
     short = os.pathsep.join(["/usr/bin", "/bin"])
     not_a_tty = io.StringIO()
     with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(app, "FROZEN", True), \
-            mock.patch.object(sys, "stdin", not_a_tty), mock.patch.object(app, "login_path", return_value=str(shell_dir)):
+            mock.patch.object(sys, "stdin", not_a_tty), mock.patch.object(app, "login_env", return_value={"PATH": str(shell_dir)}):
         got = app.server_env({"PATH": short, "HOME": str(home)}, Path("/d"), 1)["PATH"].split(os.pathsep)
         again = app.widen_path({"PATH": os.pathsep.join(got), "HOME": str(home)}).split(os.pathsep)
     check("the login shell's folders and the agents' installers' come after the short PATH, those that exist",
@@ -251,7 +251,7 @@ with tempfile.TemporaryDirectory() as d:
     tty = mock.Mock()
     tty.isatty.return_value = True
     with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(sys, "stdin", tty), \
-            mock.patch.object(app, "login_path", side_effect=AssertionError("asked")):
+            mock.patch.object(app, "login_env", side_effect=AssertionError("asked")):
         app.widen_path({"PATH": short, "HOME": str(home)})
     check("...and in a terminal the shell is not asked: the PATH is its already", True)
     with mock.patch.object(sys, "platform", "win32"):
@@ -261,17 +261,40 @@ with tempfile.TemporaryDirectory() as d:
           app.server_env({"PATH": short, "HOME": str(home)}, Path("/d"), 1)["PATH"] == short)
     if os.name != "nt":
         talky = Path(d) / "talky-shell"
-        talky.write_text('#!/bin/sh\necho "welcome back"\nPATH=/from/rc:$PATH\neval "$2"\n')
+        talky.write_text('#!/bin/sh\necho "welcome back"\nexport PATH=/from/rc:$PATH SIDENOTE_LOCAL_MODEL="gemma4:e4b" '
+                         'CLAUDE_CONFIG_DIR="$HOME/work login" https_proxy=http://proxy:3128 ANTHROPIC_API_KEY=key SIDENOTE_STOP_TOKEN=x '
+                         'EDITOR=vi\neval "$2"\n')
         talky.chmod(0o755)
-        check("the login shell's PATH is read past what its start-up files print",
-              app.login_path({"SHELL": str(talky), "PATH": "/usr/bin:/bin", "HOME": str(home)}) == "/from/rc:/usr/bin:/bin",
-              app.login_path({"SHELL": str(talky), "PATH": "/usr/bin:/bin", "HOME": str(home)}))
+        said = app.login_env({"SHELL": str(talky), "PATH": "/usr/bin:/bin", "HOME": str(home)})
+        check("the login shell's PATH is read past what its start-up files print", said.get("PATH") == "/from/rc:/usr/bin:/bin", said)
+        check("...with the settings of Sidenote's, the CLIs' folders and the proxy it sets, and nothing else (no API key, which "
+              "would bill where the plan answers)", {k: v for k, v in said.items() if k != "PATH"} ==
+              {"SIDENOTE_LOCAL_MODEL": "gemma4:e4b", "CLAUDE_CONFIG_DIR": f"{home}/work login", "https_proxy": "http://proxy:3128"}, said)
+        # an alias of the person's for the words it is asked with, a SOCKS proxy the CLIs and Python's requests cannot use, and
+        # where the `ollama` command asks, which the Ollama this app starts would listen on
+        talkier = Path(d) / "aliased-shell"
+        talkier.write_text('#!/bin/bash\nshopt -s expand_aliases\nalias grep="grep --color=always" env=false\n'
+                           'export all_proxy=socks5://127.0.0.1:1080 http_proxy=http://proxy:3128 OLLAMA_HOST=192.0.2.7\neval "$2"\n')
+        talkier.chmod(0o755)
+        said = app.login_env({"SHELL": str(talkier), "PATH": "/usr/bin:/bin", "HOME": str(home)})
+        check("...past its aliases, and with neither a SOCKS proxy nor the address its ollama command asks",
+              {k: v for k, v in said.items() if k != "PATH"} == {"http_proxy": "http://proxy:3128"}, said)
+        mine = {"SHELL": str(talky), "PATH": "/usr/bin:/bin", "HOME": str(home), "SIDENOTE_LOCAL_MODEL": "its own"}
+        with mock.patch.dict(os.environ, mine, clear=True), mock.patch.object(app, "opened_from_a_desktop", return_value=True):
+            app.adopt_login_env()
+            held, asked = dict(os.environ), []
+            with mock.patch.object(app, "login_env", side_effect=lambda e: asked.append(1) or {}), mock.patch.object(app, "FROZEN", True), \
+                    mock.patch.object(sys, "stdin", not_a_tty):
+                served = app.server_env(os.environ, Path("/d"), 1)
+        check("...an app opened from a desktop takes them, what it was given itself first, and asks the shell once",
+              held["SIDENOTE_LOCAL_MODEL"] == "its own" and held["https_proxy"] == "http://proxy:3128" and not asked
+              and "SIDENOTE_LOGIN_PATH" not in served, [held, asked])
         slow = Path(d) / "slow-shell"
         slow.write_text("#!/bin/sh\nsleep 30\n")
         slow.chmod(0o755)
         t0 = time.time()
         check("...and a shell that never answers costs 5 s at most, and gives nothing",
-              app.login_path({"SHELL": str(slow), "PATH": "/usr/bin:/bin", "HOME": str(home)}) == ""
+              app.login_env({"SHELL": str(slow), "PATH": "/usr/bin:/bin", "HOME": str(home)}) == {}
               and time.time() - t0 < 8, round(time.time() - t0, 1))
 
 print("[a child of the app once the app is gone, where no PR_SET_PDEATHSIG ends it (macOS)]")

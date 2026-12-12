@@ -147,7 +147,8 @@ Install Sidenote, start it once, and add what solves: the local model, the cloud
 1. Optional, for the hard problems: install Claude Code or Codex and sign in once in a terminal (`claude`, or
    `codex login`). The app uses the CLI it finds when it starts, Claude Code first: after installing one while the app
    runs, quit Sidenote and start it again. Opened from the Finder or a desktop's menu, the app asks your login shell for
-   its `PATH`, so it finds a CLI the shell finds.
+   its `PATH`, so it finds a CLI the shell finds, and for the `SIDENOTE_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and proxy
+   settings it exports (not a SOCKS proxy, which the CLIs cannot use).
 2. Install Sidenote with the commands in the README's [quick start](../README.md#quick-start), one block for each
    system. The first start can take a minute. Then the panel opens in the browser, and an icon appears in the
    notification area (on Windows 11 it may be hidden under the **^** by the clock), or in the menu bar on macOS.

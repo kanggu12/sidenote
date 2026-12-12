@@ -34,6 +34,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -135,16 +136,29 @@ AGENT_CLIS = {"claude-code": "claude", "codex": "codex"}   # each CLI agent's co
 AGENT_FOLDERS = (".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin", ".cargo/bin", ".nix-profile/bin")
 
 
-def login_path(env: dict) -> str:
-    """The PATH of the person's own login shell, or "". The Finder and a desktop's menu start a program with a short PATH
-    that lacks the folders the person's shell adds, so Claude Code, Codex and the node an npm install of them runs on
-    would look absent. Asked once, with a time limit, in a session of its own, so an interactive shell cannot take a
-    terminal or stop this program, and into a file, so a job its start-up files leave running cannot hold the answer."""
+# What the person's shell sets that the app and the CLIs it starts go by, besides PATH: Sidenote's own settings, where the CLIs
+# keep their login, and the way out to the internet. Not ANTHROPIC_API_KEY: with it Claude Code bills the key and not the
+# plan, which is for the person to ask for (SIDENOTE_AGENT, or the key in the app's own environment). Not OLLAMA_HOST: it is
+# set to have the `ollama` command reach another machine, and the Ollama this app starts would listen there. And no SOCKS
+# proxy (login_env), which neither the CLIs nor Python's own requests can go through
+LOGIN_VARS = r"SIDENOTE_[A-Z0-9_]+|CLAUDE_CONFIG_DIR|CODEX_HOME|OLLAMA_MODELS|NODE_EXTRA_CA_CERTS|(HTTPS?|ALL|NO)_PROXY|(https?|all|no)_proxy"
+# the app's own words to its children, never a person's
+NOT_LOGIN_VARS = ("SIDENOTE_APP_PARENT", "SIDENOTE_STOP_TOKEN", "SIDENOTE_SUPERVISED", "SIDENOTE_INSTANCE", "SIDENOTE_CAPTURE_RUN")
+
+
+def login_env(env: dict) -> dict:
+    """What the person's own login shell has: PATH, and the LOGIN_VARS it sets; {} when it gives no answer. The Finder and a
+    desktop's menu start a program with a short PATH that lacks the folders the person's shell adds, so Claude Code, Codex
+    and the node an npm install of them runs on would look absent, and with none of its variables, so a CLI signed in under
+    a folder of its own read as signed out and a SIDENOTE_* line in ~/.zprofile did nothing. Asked once, with a time limit,
+    in a session of its own, so an interactive shell cannot take a terminal or stop this program, and into a file, so a job
+    its start-up files leave running cannot hold the answer."""
     shell = env.get("SHELL") or ("/bin/zsh" if sys.platform == "darwin" else "/bin/bash")
     mark = "__sidenote_path__"          # what a shell's own greeting cannot be taken for
+    ask = f'printf "%s%s\\n" "{mark}" "$PATH"; command env | command grep -E "^({LOGIN_VARS})="'   # words fish, zsh and bash all read alike; past an alias of grep
     try:
         with tempfile.TemporaryFile() as out:
-            proc = subprocess.Popen([shell, "-ilc", f'printf "%s%s" "{mark}" "$PATH"'], env=dict(env),
+            proc = subprocess.Popen([shell, "-ilc", ask], env=dict(env),
                                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL,
                                     start_new_session=True)
             try:
@@ -152,12 +166,38 @@ def login_path(env: dict) -> str:
             except subprocess.TimeoutExpired:   # a start-up file that never ends: the shell and what it started go
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-                return ""
+                return {}
             out.seek(0)
             got = out.read().decode("utf-8", "replace")
     except (OSError, ValueError):           # no such shell
-        return ""
-    return got.rpartition(mark)[2].strip() if mark in got else ""
+        return {}
+    if mark not in got:
+        return {}
+    path, _, rest = got.rpartition(mark)[2].partition("\n")
+    said = {}
+    for line in rest.replace("\r", "").split("\n"):
+        key, is_one, value = line.partition("=")
+        if is_one and re.fullmatch(LOGIN_VARS, key) and key not in NOT_LOGIN_VARS and not value.lower().startswith("socks"):
+            said[key] = value
+    return {**said, "PATH": path.strip()}
+
+
+def opened_from_a_desktop() -> bool:
+    """The built app started with no terminal (the Finder, a desktop's menu), which hands it little of the person's
+    environment. Windows hands a double-click all of it."""
+    return FROZEN and sys.platform != "win32" and not (sys.stdin and sys.stdin.isatty())
+
+
+def adopt_login_env() -> None:
+    """The person's own environment for an app opened from a desktop, before anything reads it (the port among them): what is
+    set already wins, and PATH is widened (widen_path)."""
+    if not opened_from_a_desktop():
+        return
+    said = login_env(os.environ)
+    for key, value in said.items():
+        if key != "PATH":
+            os.environ.setdefault(key, value)
+    os.environ["SIDENOTE_LOGIN_PATH"] = said.get("PATH", "")   # asked once: widen_path takes it from here
 
 
 def widen_path(env: dict) -> str:
@@ -169,8 +209,9 @@ def widen_path(env: dict) -> str:
     home = Path(env.get("HOME") or Path.home())
     have = [p for p in (env.get("PATH") or "").split(os.pathsep) if p]
     in_terminal = bool(sys.stdin and sys.stdin.isatty())
-    more = (([] if in_terminal else login_path(env).split(os.pathsep)) + [str(home / f) for f in AGENT_FOLDERS]
-            + ["/opt/homebrew/bin", "/usr/local/bin"])
+    asked = env.pop("SIDENOTE_LOGIN_PATH", None)
+    theirs = "" if in_terminal else asked if asked is not None else login_env(env).get("PATH", "")
+    more = theirs.split(os.pathsep) + [str(home / f) for f in AGENT_FOLDERS] + ["/opt/homebrew/bin", "/usr/local/bin"]
     for p in more:
         if p and p not in have and os.path.isdir(p):
             have.append(p)
@@ -1097,6 +1138,8 @@ def main(argv: list[str] | None = None) -> int:
         return guard(argv[1:])
     if argv[:1] == ["--capture"]:        # everything after it is the capture program's own (client/capture.py --help)
         return capture(argv[1:])
+    if not set(argv) & {"--serve", "--check", "-h", "--help"}:
+        adopt_login_env()
     ap = argparse.ArgumentParser(prog="sidenote", description="Start Sidenote on this PC: the server, the capture "
                                  "program and the panel, without Docker.")
     port = port_setting(os.environ)       # the default, which SIDENOTE_PORT moves
