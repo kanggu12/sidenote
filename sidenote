@@ -135,6 +135,9 @@ PY
 # one already running, such as vLLM, llama.cpp's server or LM Studio. That one has its models, and the container would sit idle.
 LOCAL_URL="$(setting SIDENOTE_LOCAL_URL "")"
 own_llm() { case "$LOCAL_URL" in ""|http://llm:11434|http://llm:11434/*) return 0 ;; esac; return 1; }
+# Compose's own has no way to the internet, so its models are fetched by llm pull. One outside (Ollama on a Mac, beside Docker)
+# has, and the panel's card offers a missing model's Download where it is an Ollama, as the desktop app's does; not offline
+if ! own_llm; then SIDENOTE_LOCAL_PULL="$(setting SIDENOTE_LOCAL_PULL "$(if offline; then echo 0; else echo 1; fi)")"; export SIDENOTE_LOCAL_PULL; fi
 # The local LLM and its web search belong to the "local" compose profile: every compose command here
 # (up, down, ps, logs) includes them in local mode, so down also frees the GPU.
 if [ "$ANALYZER" = local ]; then export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}local"; fi
@@ -771,6 +774,8 @@ $moved"
                            "서버를 시작하지 못했습니다 (docker compose 종료 코드 $rc). 위 메시지를 확인하세요.")"
   fi
   rm -f "$out"
+  # the model container of a start before SIDENOTE_LOCAL_URL named another server: it sat idle with its memory
+  own_llm || docker rm -f sidenote-llm >/dev/null 2>&1 || true
   docker image prune -f --filter label=org.sidenote.image >/dev/null 2>&1 || true   # only this project's old builds
   printf '  %s' "$(L "Getting ready" "준비 중")"
   local t0=$SECONDS
@@ -900,6 +905,11 @@ llm_down() {
               "이 PC의 모델: 컨테이너가 꺼져 있습니다${why:+: $why}  ${D}(./sidenote up으로 켜고, 마지막 로그는 ./sidenote llm logs)${N}")"
     return 0
   fi
+  if ! own_llm; then   # no container of this project's: no log of it here, and nothing up would start
+    "$1" "$(L "Local model: $LOCAL_URL does not answer (SIDENOTE_LOCAL_URL): start the model server there" \
+              "이 PC의 모델: $LOCAL_URL 응답 없음 (SIDENOTE_LOCAL_URL): 그 모델 서버를 켜세요")"
+    return 0
+  fi
   "$1" "$(L "Local model: not responding (./sidenote llm logs)" "이 PC의 모델: 응답 없음 (./sidenote llm logs)")"
 }
 
@@ -998,6 +1008,12 @@ if L.get("present"):
                T("%s|Local model: its server failed on the GPU (%s), tried again in a few minutes%s",
                  "%s|이 PC의 모델: 모델 서버가 GPU에서 멈춤 (%s), 몇 분 뒤 다시 시도함%s"))
               % (down, (L["fault"].get("detail") or "")[:80], meanwhile))
+    # on a model server of one's own: this launcher fetches nothing for it, and the GPU it sees is not that server's
+    elif L.get("missing") and L.get("at"):
+        print((T("%s|Local model: %s is not on %s: Download on the panel's Local model card, or pull it there",
+                 "%s|이 PC의 모델: %s가 %s에 없음: 패널의 이 PC의 모델 카드에서 받거나, 그 서버에서 받기") if L.get("pull") else
+               T("%s|Local model: %s is not on %s (SIDENOTE_LOCAL_URL): get it there",
+                 "%s|이 PC의 모델: %s가 %s에 없음 (SIDENOTE_LOCAL_URL): 그 서버에서 받으세요")) % (down, model, L["at"]))
     # no GPU has room for it: the launcher's no_fit says so, in the words llm pull, install and doctor use
     elif L.get("missing") and L.get("fits") is False: print("%s|NOFIT" % down)
     elif L.get("missing"): print(T("%s|Local model: %s not downloaded (./sidenote llm pull)",
@@ -2227,7 +2243,9 @@ cmd_uninstall() {   # take back everything this project put on the PC
   done
   echo "    $(L "Images:     " "이미지:   ")$(if [ ${#images[@]} -gt 0 ]; then printf '%s, ' "${images[@]}" | sed 's/, $//'; else L "none" "없음"; fi)"
   echo "    $(L "Volumes:    " "볼륨:     ")$(docker volume ls --format '{{.Name}}' | grep '^sidenote_' | paste -sd' ' - || true)"
-  echo "      ${D}$(L "(the models are in the volume sidenote_llm-models: tens of GB, downloaded again once removed)" "(모델은 볼륨 sidenote_llm-models 안에 있습니다: 수십 GB, 지우면 다시 받아야 합니다)")${N}"
+  if own_llm; then
+    echo "      ${D}$(L "(the models are in the volume sidenote_llm-models: tens of GB, downloaded again once removed)" "(모델은 볼륨 sidenote_llm-models 안에 있습니다: 수십 GB, 지우면 다시 받아야 합니다)")${N}"
+  fi
   # the shortcut is made on WSL only, on the Windows desktop; the capture packages of a Linux desktop are in a venv here
   if [ "$ON_WSL" = 1 ]; then echo "    $(L "Shortcut:   Sidenote Capture.lnk on the Windows desktop, and its icon" "바로가기: Windows 바탕화면의 Sidenote Capture.lnk와 그 아이콘")"; fi
   if [ -d "$CAPTURE_VENV" ]; then echo "    $(L "Capture packages: " "캡처 패키지: ")$CAPTURE_VENV"; fi
@@ -2240,6 +2258,7 @@ cmd_uninstall() {   # take back everything this project put on the PC
   # ~/.claude and ~/.codex are mounted into the server, but they are Claude Code's and Codex's own: their login and
   # settings on this PC, which those CLIs keep using after Sidenote is gone
   echo "    $(L "~/.claude and ~/.codex: the login folders Claude Code and Codex use on this PC too" "~/.claude, ~/.codex: 이 PC의 Claude Code와 Codex도 쓰는 로그인 폴더")"
+  if ! own_llm; then echo "    $(L "The models on $LOCAL_URL, a few GB to tens of GB: with Ollama, ollama list shows them and ollama rm removes one" "$LOCAL_URL 서버의 모델, 몇 GB에서 수십 GB: Ollama라면 ollama list로 보고 ollama rm으로 지웁니다")"; fi
   # the capture packages on Windows went into a Python this project does not own, beside whatever else uses their libraries
   if [ "$ON_WSL" = 1 ]; then echo "    $(L "The capture packages in Windows Python (client/requirements.txt lists them)" "Windows Python의 캡처 패키지 (목록은 client/requirements.txt)")"; fi
   if [ "$purge" != 1 ]; then
@@ -2724,12 +2743,13 @@ PY
     local file="${COMPOSE_FILE#compose.yaml:}" fit answers=0
     fit="$(models_to_pull 2>/dev/null || echo "?")"
     [ "$(health | json '((d.get("engines") or {}).get("local") or {}).get("ok", False)' 2>/dev/null)" = True ] && answers=1
-    if [ -n "$gpu" ]; then ok "GPU: $gpu ${D}($file)${N}"
+    if ! own_llm; then :   # the model runs where that server does, on a GPU this PC's Docker may not see (a Mac's)
+    elif [ -n "$gpu" ]; then ok "GPU: $gpu ${D}($file)${N}"
     elif [ "$LOCAL_MODEL" != auto ] || [ "$answers" = 1 ]; then
       warn "$(L "GPU: no NVIDIA or AMD GPU found, so the local model runs on the CPU, slowly" "GPU: NVIDIA나 AMD GPU 없음, 이 PC의 모델은 CPU에서 느리게 실행") ${D}($file)${N}"
     else warn "$(L "GPU: no NVIDIA or AMD GPU found" "GPU: NVIDIA나 AMD GPU 없음") ${D}($file)${N}"; fi
     # auto, nothing fits and no model answers anyway: the no-GPU line, as llm pull says it
-    if [ "$LOCAL_MODEL" = auto ] && [ -z "$fit" ] && [ "$answers" = 0 ]; then usable=0; no_fit warn; fi
+    if own_llm && [ "$LOCAL_MODEL" = auto ] && [ -z "$fit" ] && [ "$answers" = 0 ]; then usable=0; no_fit warn; fi
   fi
   # With the local LLM, the agent is the second engine: without a login the local model solves everything. With no
   # local model to fall back on, a missing login leaves nothing to solve.

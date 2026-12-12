@@ -270,6 +270,7 @@ case "$1" in
            # what compose.yaml would be filled in with, for the checks of the server's user and the time zone
            if printf '%s\n' "$@" | grep -qx up; then
              printf '%s:%s %s' "${SIDENOTE_UID:-}" "${SIDENOTE_GID:-}" "${TZ:-}" > "$FAKE/state/compose-env"
+             printf 'cpus %s pull %s' "${SIDENOTE_CPUS:-}" "${SIDENOTE_LOCAL_PULL:-}" > "$FAKE/state/compose-set"
            fi
            # the tools container's Ollama, with no llm container running: the list, or nothing for `ollama rm`
            if printf '%s\n' "$@" | grep -qx llm-pull && [[ $* == *"; ollama list" ]]; then
@@ -2137,6 +2138,41 @@ if [ "$t_rc" != 0 ] && grep -qF "sidenote:local is not on this PC" <<<"$t_out" &
   ok "up leaves no temporary file behind, when it ends early as when it starts the server"
 else bad "up leaves no temporary file behind, when it ends early as when it starts the server" \
          "early: exit $t_rc, left: ${t_left:-nothing}, $(tail -1 <<<"$t_out") | started: exit $t2_rc, left: ${t2_left:-nothing}"; fi
+
+# 77. A model server of one's own (Ollama on a Mac, beside Docker): nothing points at a container or a command of this
+#     project's for it. up lets the panel fetch a model there (not offline, nor where .env says no) and takes away the
+#     model container of an earlier start; status and doctor name the address, doctor counts no GPU of this PC's against
+#     it, and uninstall says whose models stay.
+mine="http://host.docker.internal:11434/v1"
+state; EXTRA_ENV="SIDENOTE_LOCAL_URL=$mine" run up; o_set="$(cat "$work/state/compose-set" 2>/dev/null)"; last_call docker sidenote-llm; o_gone=" ${CALL[*]-} "
+state; EXTRA_ENV="SIDENOTE_OFFLINE=1 SIDENOTE_LOCAL_URL=$mine" run up; off_set="$(cat "$work/state/compose-set" 2>/dev/null)"
+state; EXTRA_ENV="SIDENOTE_LOCAL_PULL=0 SIDENOTE_LOCAL_URL=$mine" run up; no_set="$(cat "$work/state/compose-set" 2>/dev/null)"
+state; run up; own_set="$(cat "$work/state/compose-set" 2>/dev/null)"; last_call docker sidenote-llm; own_gone=" ${CALL[*]-} "
+if [[ $o_set == *"pull 1" && $off_set == *"pull 0" && $no_set == *"pull 0" && $own_set == *"pull " && $o_gone == " rm -f sidenote-llm " && $own_gone != *" rm "* ]]; then
+  ok "with a model server of one's own the panel may fetch a model there, and the model container of an earlier start goes"
+else bad "with a model server of one's own the panel may fetch a model there, and the model container of an earlier start goes" \
+         "set: $o_set | offline: $off_set | told no: $no_set | its own: $own_set | removed:$o_gone/$own_gone"; fi
+state; health_with '{"present": true, "on": true, "ok": false, "missing": true, "model": "gemma4:26b", "at": "host.docker.internal:11434", "pull": true}'
+EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_LOCAL_URL=$mine" run status; a_missing="$(cat "$work/out")"
+# a server that is no Ollama, or no downloads: no key on the card to point at. (fits is of the GPU this PC's Docker sees: not asked)
+state; health_with '{"present": true, "on": true, "ok": false, "missing": true, "model": "gemma4:26b", "at": "host.docker.internal:11434", "pull": false, "fits": false}'
+EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_LOCAL_URL=$mine" run status; a_nokey="$(cat "$work/out")"
+state; health_with '{"present": true, "on": true, "ok": false, "model": "gemma4:26b", "at": "host.docker.internal:11434"}'
+EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_LOCAL_URL=$mine" run status; a_down="$(cat "$work/out")"
+state; health_with '{"present": true, "on": true, "ok": false, "model": "gemma4:26b", "at": "host.docker.internal:11434"}'
+EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_LOCAL_URL=$mine" run doctor; a_doctor="$(cat "$work/out")"
+if grep -qF "gemma4:26b is not on host.docker.internal:11434: Download on the panel" <<<"$a_missing" \
+   && grep -qF "gemma4:26b is not on host.docker.internal:11434 (SIDENOTE_LOCAL_URL): get it there" <<<"$a_nokey" && grep -qF "$mine does not answer (SIDENOTE_LOCAL_URL)" <<<"$a_down" \
+   && ! grep -qE "llm pull|llm logs" <<<"$a_missing$a_nokey$a_down$a_doctor" && ! grep -qE "on the CPU|GPU: no" <<<"$a_doctor"; then
+  ok "...status and doctor name its address, and neither a command that cannot help nor this PC's GPU"
+else bad "...status and doctor name its address, and neither a command that cannot help nor this PC's GPU" \
+         "missing: $(grep -F "Local model" <<<"$a_missing") | no key: $(grep -F "Local model" <<<"$a_nokey") | down: $(grep -F "Local model" <<<"$a_down") | doctor: $(grep -E "GPU|model" <<<"$a_doctor" | tr '\n' '|')"; fi
+state; EXTRA_ENV="SIDENOTE_LANG=en SIDENOTE_LOCAL_URL=$mine" run uninstall; a_un="$(cat "$work/out")"
+state; EXTRA_ENV="SIDENOTE_LANG=en" run uninstall; own_un="$(cat "$work/out")"
+if grep -qF "The models on $mine" <<<"$a_un" && ! grep -qF "the models are in the volume" <<<"$a_un" \
+   && grep -qF "the models are in the volume" <<<"$own_un" && ! grep -qF "The models on" <<<"$own_un"; then
+  ok "...and uninstall says that its models stay, where they are"
+else bad "...and uninstall says that its models stay, where they are" "$(grep -F models <<<"$a_un" | tr '\n' '|')"; fi
 
 printf '  ==== %d of %d as expected\n' "$pass" "$((pass + fail))"
 [ "$fail" = 0 ]

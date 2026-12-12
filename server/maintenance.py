@@ -160,9 +160,12 @@ def checks(f: dict) -> list[dict]:
     elif loc.get("missing"):
         want = loc.get("want") or loc.get("model") or ""
         want = ", ".join(str(w) for w in want) if isinstance(want, (list, tuple)) else str(want)   # models.wanted() gives a list
+        own = f"ollama pull {want.split(', ')[0]}"       # the app, with no download to offer: a name its profiles do not know
         out.append(_check("local", t("Local model"), BAD, t("{model} not downloaded", model=want),
-                          t("Download it in Models") if loc.get("pull") else t("Run {cmd} in the server's terminal", cmd="./sidenote llm pull"),
-                          "" if loc.get("pull") else "./sidenote llm pull", "models" if loc.get("pull") else ""))
+                          t("Download it in Models") if loc.get("pull") else t("Get it on the model server at {at}", at=loc["at"]) if loc.get("at")
+                          else t("Run {cmd} in a terminal", cmd=own) if where == "desktop"
+                          else t("Run {cmd} in the server's terminal", cmd="./sidenote llm pull"),
+                          "" if loc.get("pull") or loc.get("at") else own if where == "desktop" else "./sidenote llm pull", "models" if loc.get("pull") else ""))
     elif not loc.get("ok") and loc.get("fault"):
         # the GPU under it failing (app.local_fault): none of the server's commands helps, the reset does
         fault = loc["fault"]
@@ -173,8 +176,11 @@ def checks(f: dict) -> list[dict]:
                           t("It is tried again in a few minutes") if fault.get("kind") == "gpu"
                           else t("Restart the PC to reset the GPU")))
     elif not loc.get("ok"):
-        out.append(_check("local", t("Local model"), BAD, t("The local LLM server does not answer"),
-                          t("Run {cmd} in the server's terminal", cmd="./sidenote up"), "./sidenote up"))
+        # the app starts Ollama itself where there is one; another model server is started where it runs; compose's own by up
+        fix, cmd = ((t("Start the model server at {at}", at=loc["at"]), "") if loc.get("at")
+                    else (t("Install Ollama or start it"), "") if where == "desktop"
+                    else (t("Run {cmd} in the server's terminal", cmd="./sidenote up"), "./sidenote up"))
+        out.append(_check("local", t("Local model"), BAD, t("The local LLM server does not answer"), fix, cmd))
     else:
         loaded = loc.get("loaded")
         out.append(_check("local", t("Local model"), OK, (loc.get("model") or "") + " · "

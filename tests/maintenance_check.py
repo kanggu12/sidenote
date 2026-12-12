@@ -140,6 +140,24 @@ missing = by_id(M.checks(facts(local={"missing": True, "want": "sidenote-gemma4:
 check("the local model not downloaded: a fault, downloaded in Models where the panel may", missing["local"]["state"] == "bad"
       and missing["local"]["go"] == "models" and "26b" in missing["local"]["said"], missing["local"])
 check("...in the server's terminal where it may not", by_id(M.checks(facts(local={"missing": True, "pull": False})))["local"]["cmd"] == "./sidenote llm pull")
+# A model server of one's own (Ollama on a Mac, beside Docker): no ./sidenote command gets it a model or starts it
+check("...and under the app, where no ./sidenote is, by Ollama's own command", by_id(M.checks(facts(where="desktop", local={"missing": True, "pull": False, "model": "someone/own:7b"})))["local"]["cmd"]
+      == "ollama pull someone/own:7b")
+AT = "host.docker.internal:11434"
+there = [by_id(M.checks(facts(local={"missing": True, "pull": False, "at": AT})))["local"], by_id(M.checks(facts(local={"ok": False, "at": AT})))["local"],
+         by_id(M.checks(facts(where="desktop", local={"ok": False, "at": "127.0.0.1:1234"})))["local"]]
+check("...on the model server of one's own by its address, for a model as for one that does not answer, with no command",
+      all(at in r["fix"] and r["cmd"] == "" and r["state"] == "bad" for at, r in zip((AT, AT, "127.0.0.1:1234"), there)), there)
+check("...one that does not answer: compose's own is started by up, the app's is Ollama's to install or start",
+      by_id(M.checks(facts(local={"ok": False})))["local"]["cmd"] == "./sidenote up"
+      and "Ollama" in by_id(M.checks(facts(where="desktop", local={"ok": False})))["local"]["fix"]
+      and by_id(M.checks(facts(where="desktop", local={"ok": False})))["local"]["cmd"] == "")
+newer = {"version": "9.9.9", "url": "https://example.invalid"}
+check("a newer release: the app is updated with the release's app, with no git to pull",
+      "git" not in by_id(M.checks(facts(where="desktop", update=newer)))["server"]["fix"] and "git pull" in by_id(M.checks(facts(update=newer)))["server"]["fix"],
+      by_id(M.checks(facts(where="desktop", update=newer)))["server"])
+check("a GPU that gives no reading of its use (a Mac's) is named, with what a model has of it",
+      by_id(M.checks(facts(gpu=None, gpu_is=["Apple M4 Pro", 36.0])))["gpu"]["said"] == "Apple M4 Pro · 36 GB for a model")
 both = by_id(M.checks(facts(local={"missing": True, "want": ["sidenote-gemma4:26b", "gemma4:e4b"]})))["local"]
 check("...the models it wants, a list, said as words", both["said"] == "sidenote-gemma4:26b, gemma4:e4b not downloaded", both["said"])
 nocap = by_id(M.checks(facts(disk={"free": 120 * 1024 ** 3, "history": 3 * 1024 ** 2, "history_cap": 0})))["disk"]

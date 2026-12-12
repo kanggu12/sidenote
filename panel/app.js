@@ -2570,6 +2570,11 @@ const localTrouble = (L) => (L.missing ? (L.pull ? t("No local model yet") : t("
 // Which command actually helps: pull a model that was never downloaded, look at a server that is
 // there but not answering. The rail and the alert band must not disagree about this.
 const localFix = (L) => (L && L.missing ? "./sidenote llm pull" : "./sidenote doctor");
+// A model server of one's own (engines.local.at, its address): no ./sidenote command gets it a model or starts it
+// A model the app offers no download of (a name of the person's own, or downloads switched off): Ollama's own command
+const ollamaPull = (L) => t("Run {cmd} in a terminal", { cmd: `<code class="cmd">ollama pull ${escapeHtml((L.want || [])[0] || L.model || "")}</code>` });
+const modelServerNote = (L, missing) => (missing ? t("Get it on the model server at {at}", { at: escapeHtml(L.at) })
+  : t("The model server at {at} does not answer", { at: escapeHtml(L.at) }));
 // The GPU under this PC's model failing (engines.local.fault, the server's app.local_fault): what it is and what fixes it,
 // then who answers meanwhile. A GPU whose driver asks for a reset ("reset"), or whose memory gave an error it could not
 // correct ("ecc"), works again only once reset, which restarting the PC does; another failure of the model's server on the
@@ -2655,8 +2660,10 @@ function localState() {
     const pulling = pullNow || L.pulling;
     if (pulling) return card("warn", t("Downloading"), [[t("Model"), `<span class="model">${escapeHtml(pulling.model)}</span>`]], pullNote(pulling));
     if (missing && L.pull) return card("bad", t("No model"), [[t("Model"), model]], pullOffer(L));
-    if (!missing && status.desktop) return card("bad", t("No response"), [[t("Model"), model]],
+    if (!missing && !L.at && (status.desktop || L.pull)) return card("bad", t("No response"), [[t("Model"), model]],
       t("Ollama does not answer · install it from {link}, or start it: Sidenote finds it within 20 seconds", { link: OLLAMA_LINK }));
+    if (L.at) return card("bad", missing ? t("No model") : t("No response"), [[t("Model"), model]], modelServerNote(L, missing));
+    if (status.desktop) return card("bad", t("No model"), [[t("Model"), model]], ollamaPull(L));
     // What to do, as the band says it: the pill and the model's row already say what is wrong, and the note said it again
     const cmd = `<code class="cmd">${missing ? "./sidenote llm pull" : "./sidenote doctor"}</code>`;
     return card("bad", missing ? t("No model") : t("No response"), [[t("Model"), model]],
@@ -3132,11 +3139,13 @@ function renderAlerts() {
     if (localBad && L.fault) {
       // the GPU, not the model's server: no download and no command, what fixes it and who answers meanwhile
       out.push(alertHtml(kind, `<b>${t("This PC's GPU failed")}</b> ${gpuFaultNote(L.fault)}`, ""));
-    } else if (localBad && (L.pull || status.desktop) && !(pullNow || L.pulling)) {
+    } else if (localBad && (L.missing && L.pull || !L.at && (L.pull || status.desktop)) && !(pullNow || L.pulling)) {
       // The desktop app: the download key itself, or where to get Ollama; no command to run
-      out.push(alertHtml(kind, `<b>${localTrouble(L)}</b> ` + (L.missing && L.pull ? pullOffer(L)
+      out.push(alertHtml(kind, `<b>${localTrouble(L)}</b> ` + (L.missing ? (L.pull ? pullOffer(L) : ollamaPull(L))
         : t("Ollama does not answer · install it from {link}, or start it: Sidenote finds it within 20 seconds", { link: OLLAMA_LINK }))
         + `${E.ready ? t(" · the agent solves meanwhile", { agent: AG() }) : ""}`, ""));
+    } else if (localBad && L.at && !(pullNow || L.pulling)) {
+      out.push(alertHtml(kind, `<b>${localTrouble(L)}</b> ${modelServerNote(L, !!L.missing)}${E.ready ? t(" · the agent solves meanwhile", { agent: AG() }) : ""}`, ""));
     } else if (localBad && !(pullNow || L.pulling)) {
       // The same command the rail gives: pull only when the model was never downloaded, otherwise
       // look at a server that is there and not answering.
@@ -3406,9 +3415,11 @@ function renderWelcome() {
     ${row(t("Setup"), `<ul class="steps">
       ${step(srv, t("Server"), status.desktop ? t("The Sidenote app runs it: start the app again if it is not running")
         : t("Run {cmd} in the server's terminal", { cmd: "<code class=\"cmd\">./sidenote up</code>" }), { true: t("Connected"), false: t("Not connected"), null: t("Checking") }[srv], srv === false)}
-      ${L && L.present ? step(L.on && !(pullNow || L.pulling) ? L.ok : null, t("Local model"), L.pull && !L.ok && !L.missing
+      ${L && L.present ? step(L.on && !(pullNow || L.pulling) ? L.ok : null, t("Local model"), L.pull && !L.at && !L.ok && !L.missing
         ? t("Finds problems on the GPU and answers what it can at once · first install Ollama from {link}", { link: OLLAMA_LINK })
-        : L.pull ? t("Finds problems on the GPU and answers what it can at once · with no model yet: the Download button on the Local model card")
+        : L.pull && !(L.at && !L.missing) ? t("Finds problems on the GPU and answers what it can at once · with no model yet: the Download button on the Local model card")
+        : L.at ? `${t("Finds problems on the GPU and answers what it can at once")}${L.ok ? "" : ` · ${modelServerNote(L, !!L.missing)}`}`
+        : status.desktop ? `${t("Finds problems on the GPU and answers what it can at once")}${L.ok ? "" : ` · ${ollamaPull(L)}`}`
         : t("Finds problems on the GPU and answers what it can at once · with no model yet: {cmd}", { cmd: "<code class=\"cmd\">./sidenote llm pull</code>" }),
         // a download under way is the step being done, as the card's own pill says; a model that answers, in the card's own
         // word for it (On GPU, Idle, Loading): "Connected" stood beside a card that said On GPU

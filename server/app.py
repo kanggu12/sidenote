@@ -38,6 +38,7 @@ import signal
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -1018,16 +1019,44 @@ def panel_engines() -> dict:
     return status
 
 
+@functools.lru_cache(maxsize=8)
+def server_at(local_url: str, desktop: bool) -> str:
+    """Where the local model's server is, "host.docker.internal:11434", when it is neither compose's own nor, for the app, the
+    Ollama of this PC: then no ./sidenote command and no install gets it a model or starts it, and the panel names the
+    address instead. Never what a URL may hold besides (a user, a path)."""
+    try:
+        url = urllib.parse.urlsplit(local_url)
+        host, port = url.hostname or "", url.port
+    except ValueError:
+        return ""
+    if not host or (host in ("127.0.0.1", "localhost", "::1") and port == 11434 if desktop else host == "llm"):
+        return ""
+    return f"{host}:{port}" if port else host
+
+
+def model_server_at() -> str:
+    return server_at(CONFIG.local_url, CONFIG.desktop)
+
+
+def local_state() -> dict:
+    """What check_local found, for the panel and ./sidenote status. Whether a model fits is judged by the GPU this server sees,
+    which says nothing of a model server elsewhere: on a Mac Docker sees none, and the model was said to fit no GPU."""
+    if not model_server_at() or CONFIG.local_vram_gb:
+        return STATE.local
+    return {k: v for k, v in STATE.local.items() if k not in ("fits", "gpu_gb")}
+
+
 def engines_status() -> dict:
     """What the panel shows about the engines (signals, the connection card, why nothing solves)."""
     return {
-        "local": {**STATE.local, "present": ENGINES is not None and ENGINES.local is not None,
+        "local": {**local_state(), "present": ENGINES is not None and ENGINES.local is not None,
                   "on": bool(SETTINGS.get("local_llm")), "busy": local_busy(),
                   "loading": STATE.gpu_loading is not None and not STATE.gpu_loading.done(),
                   # switched off and answering for the agent at its limit: why ("limit", "signin", "brake"), or ""
                   "stand_in": PIPELINE.standing_in() if PIPELINE is not None else "",
                   # whether the card may offer a download of a missing model, and the one under way
-                  "pull": pull_allowed(), **({"pulling": dict(PULL)} if PULL else {})},
+                  "pull": pull_offered(), **({"at": model_server_at()} if model_server_at() else {}),
+                  **({"pulling": dict(PULL)} if PULL else {})},
         "agent": {**STATE.agent, "present": ENGINES is not None and ENGINES.agent is not None,
                   # which agent it is (claude-code, codex, anthropic-api), the name the panel shows for it, and
                   # what to run when it is not signed in
@@ -1337,6 +1366,8 @@ async def check_local() -> dict:
     if fault and st.get("ok"):
         st = {**st, "ok": False, "fault": fault}
     st["loaded"] = await ENGINES.local.loaded() if st.get("ok") else None
+    if st.get("missing") and model_server_at():
+        await ENGINES.local._native()   # whether a server of the person's own is an Ollama, which a Download needs (pull_offered)
     return st
 
 
@@ -1349,6 +1380,17 @@ PULL: dict = {}     # the download under way, as the panels are told it: {"model
 def pull_allowed() -> bool:
     return (CONFIG.local_pull and ENGINES is not None and ENGINES.local is not None
             and getattr(ENGINES.local, "native", None) is not False)
+
+
+def pull_offered() -> bool:
+    """Whether the card offers that download: of a model the profiles know (another name was asked for and nothing came), from a
+    server known to be Ollama. One of the person's own that has not answered yet can be of any kind."""
+    if not pull_allowed():
+        return False
+    want = STATE.local.get("want") or []
+    if want and want[0] not in pull_names():
+        return False
+    return getattr(ENGINES.local, "native", None) is True or not model_server_at()
 
 
 def pull_names() -> set:

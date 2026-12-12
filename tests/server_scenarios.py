@@ -8,6 +8,7 @@ In mock mode: no GPU, no network, no agent login. Each of these came from the lo
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.util
 import json
 import os
@@ -480,6 +481,82 @@ gc.collect()
 logging.getLogger("asyncio").removeHandler(log_of_asyncio)
 check("...with no traceback of it in the log", not unasked, unasked)
 
+# ---------------------------------------------------------------- where the model server is
+print("[a model server of one's own]")
+for url, desktop, want in (("http://127.0.0.1:1234/v1", True, "127.0.0.1:1234"), ("http://nas.lan:11434/v1", True, "nas.lan:11434"), ("http://localhost:11434/v1", True, ""),
+                           ("http://llm:11434/v1", False, ""), ("http://host.docker.internal:11434/v1", False, "host.docker.internal:11434"),
+                           ("http://me:secret@gpu.lan:8000/v1", False, "gpu.lan:8000"), ("http://127.0.0.1:11434/v1", True, ""), ("http://[bad", False, ""), ("", False, "")):
+    got = A.server_at(url, desktop)
+    check(f"its address for the panel, from {url or 'none'}{' under the app' if desktop else ''}: {want or 'nothing'}", got == want, got)
+
+
+class OwnServer:
+    """A model server of one's own with one model, gemma4:e2b: an Ollama, or one that speaks OpenAI's API alone."""
+
+    def __init__(self, ollama: bool):
+        import http.server
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = {"/v1/models": {"data": [{"id": "gemma4:e2b"}]}, "/api/ps": {"models": []} if ollama else None}.get(self.path)
+                said = json.dumps(body or {}).encode()
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
+
+
+async def _state_with(url: str, model: str) -> dict:
+    """What the panel is told of the local model, on a server in a container that sees no GPU."""
+    kept = (A.CONFIG, A.ENGINES, A.STATE.local, A.gpu_memory_gb, A.local_fault)
+    cfg = dataclasses.replace(A.CONFIG, analyzer="local", local_url=url, local_model=model, local_pull=True, desktop=False, local_vram_gb=0)
+    A.CONFIG, A.gpu_memory_gb, A.local_fault = cfg, lambda: 0.0, lambda: None
+    A.ENGINES = types.SimpleNamespace(local=analyzer.LocalLlmAnalyzer(cfg), agent=None)
+    chosen = A.SETTINGS.values.get("local_model")
+    A.SETTINGS.values["local_model"] = model
+    try:
+        A.STATE.local = await A.check_local()
+        return A.engines_status()["local"]
+    finally:
+        (A.CONFIG, A.ENGINES, A.STATE.local, A.gpu_memory_gb, A.local_fault) = kept
+        A.SETTINGS.values["local_model"] = chosen
+
+own, other = OwnServer(True), OwnServer(False)
+got = asyncio.run(_state_with(own.url, "gemma4:e4b"))
+check("a model missing on an Ollama of one's own: its Download is offered, and nothing is said of the GPU this container does not see",
+      got.get("missing") and got["pull"] is True and "fits" not in got and "gpu_gb" not in got and got["at"] in own.url, got)
+got = asyncio.run(_state_with(own.url, "someone/model:7b"))
+check("...not for a name the profiles do not know, which the server would not fetch", got.get("missing") and got["pull"] is False, got)
+got = asyncio.run(_state_with(other.url, "gemma4:e4b"))
+check("...nor on a server that is no Ollama", got.get("missing") and got["pull"] is False, got)
+# A proxy set for the internet (an app opened from the Finder has the login shell's): this PC's own servers are not asked through it
+for said in ({"http_proxy": "http://127.0.0.1:9"}, {"all_proxy": "socks5://127.0.0.1:9", "no_proxy": "example.com"}):
+    kept_env = {k: os.environ.get(k) for k in said}
+    os.environ.update(said)
+    try:
+        got = asyncio.run(_state_with(own.url, "gemma4:e2b"))
+        asks = analyzer.LocalLlmAnalyzer(dataclasses.replace(A.CONFIG, local_url=own.url))._client   # what the problems go through
+        got["asked"] = asyncio.run(asks.get(own.url + "/models")).status_code
+    except Exception as exc:
+        got = {"error": repr(exc)}
+    finally:
+        for k, v in kept_env.items():
+            os.environ.pop(k) if v is None else os.environ.update({k: v})
+    check(f"a model server on this PC answers with {next(iter(said))} set", got.get("ok") is True and got.get("asked") == 200, got)
+from server.config import past_proxy  # noqa: E402
+check("...one elsewhere goes by the proxy as it is set", [bool(past_proxy(u)) for u in ("http://127.0.0.1:11434/v1", "http://llm:11434/v1", "http://[::1]:1/v1",
+      "http://host.docker.internal:11434/v1", "http://192.168.0.7:11434/v1", "http://nas.local:11434/v1", "http://models.example.com/v1", "http://1.1.1.1:11434/v1",
+      "http://[2606:4700::1111]:1/v1")] == [True] * 6 + [False] * 3)
+other.srv.shutdown()
+other.srv.server_close()
+got = asyncio.run(_state_with(other.url, "gemma4:e4b"))
+check("...nor while it does not answer: it can be of any kind", not got["ok"] and not got.get("missing") and got["pull"] is False and got["at"] in other.url, got)
 app_src = (ROOT / "server" / "app.py").read_text(encoding="utf-8")
 check("a panel that opens asks for the plan's meters at once, and the watcher asks in a task of its own (a slow address held it up)",
       app_src.count("STATE.quota_task = asyncio.create_task(refresh_quota())") == 2 and "await refresh_quota()" not in app_src)

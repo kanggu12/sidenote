@@ -65,6 +65,9 @@ services:
       # here, `SIDENOTE_AUDIO=0 ./sidenote up` turned speech off in the service and the launcher, and not in the server
       SIDENOTE_AUDIO: ${SIDENOTE_AUDIO-}
       SIDENOTE_TRANSCRIBER: ${SIDENOTE_TRANSCRIBER-}
+      # The panel's Download of a missing model: ./sidenote turns it on where the model server is one of your own
+      # (SIDENOTE_LOCAL_URL); the llm service below has no way to the internet
+      SIDENOTE_LOCAL_PULL: ${SIDENOTE_LOCAL_PULL-}
     networks:
       - default      # the agent's CLI here reaches its vendor (claude.ai, chatgpt.com)
       - llmnet       # and the local LLM (SIDENOTE_ANALYZER=local), which has no internet
