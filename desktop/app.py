@@ -1081,6 +1081,12 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if FROZEN:
+        # Python's multiprocessing starts helpers with this executable as if it were an interpreter (on macOS its resource
+        # tracker, at the first download of a speech model): PyInstaller's freeze_support knows them by their arguments and
+        # runs them. Left to the parser below, each ended in "unrecognized arguments"
+        import multiprocessing
+        multiprocessing.freeze_support()
     if FROZEN and argv[:1] == ["-c"] and len(argv) > 1:
         return python_c(argv[1], argv[2:])
     # the server and the capture program, started by the app on a system with no PR_SET_PDEATHSIG: ended with it
