@@ -441,6 +441,45 @@ finally:
 check("off a Mac `security` is never looked for", agents._keychain_login() == {})
 usage_srv.shutdown()
 os.environ["HOME"] = home_was or "/root"
+
+# ---------------------------------------------------------------- a CLI that ends before it reads
+# A CLI that ends as it starts (a version that refuses an option) while a screen is still being written to it: the pipe
+# broke, and the panel said "[Errno 32] Broken pipe" where it says what the CLI said, or that it ended without an answer
+print("[a CLI that ends before it reads]")
+gone = Path(LOGS) / "gone-cli"
+gone.write_text("#!/bin/sh\nexit 3\n")
+gone.chmod(0o755)
+gone_cfg = A.CONFIG.__class__(**{**{f: getattr(A.CONFIG, f) for f in A.CONFIG.__dataclass_fields__}, "agent_bin": str(gone)})
+
+
+def _ending(agent, web=False):
+    async def go():
+        async def quiet(_):
+            pass
+        try:
+            await agent.run(["A" * 3_000_000], "a problem", quiet, web=web)
+        except Exception as exc:
+            return str(exc)
+        finally:
+            await agent.aclose()
+    return asyncio.run(go())
+
+
+import gc  # noqa: E402
+import logging  # noqa: E402
+unasked = []
+log_of_asyncio = logging.Handler()
+log_of_asyncio.emit = lambda r: unasked.append(r.getMessage().splitlines()[0])
+logging.getLogger("asyncio").addHandler(log_of_asyncio)
+said = [_ending(agents.ClaudeCodeAgent(gone_cfg)), _ending(agents.ClaudeCodeAgent(gone_cfg), web=True)]
+check("Claude Code ending at once, in the warm session and in a process of its own: it says that, not a broken pipe",
+      all(s.startswith("claude CLI ended without an answer") for s in said), said)
+said = _ending(agents.CodexAgent(gone_cfg))
+check("...and Codex the same", said.startswith("codex CLI ended without an answer"), said)
+gc.collect()
+logging.getLogger("asyncio").removeHandler(log_of_asyncio)
+check("...with no traceback of it in the log", not unasked, unasked)
+
 app_src = (ROOT / "server" / "app.py").read_text(encoding="utf-8")
 check("a panel that opens asks for the plan's meters at once, and the watcher asks in a task of its own (a slow address held it up)",
       app_src.count("STATE.quota_task = asyncio.create_task(refresh_quota())") == 2 and "await refresh_quota()" not in app_src)

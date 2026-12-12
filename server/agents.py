@@ -297,6 +297,19 @@ def claude_message(images, text: str, independent: bool) -> bytes:
     return (json.dumps(msg) + "\n").encode()
 
 
+async def written(proc, timeout: float) -> None:
+    """What was written to a CLI, taken by it; one that stops reading is a timeout. One that ended before it read it all
+    leaves a broken pipe here, which says nothing: its output, read next, has its words or ends without an answer."""
+    try:
+        await asyncio.wait_for(proc.stdin.drain(), timeout)
+    except (BrokenPipeError, ConnectionResetError):
+        proc.stdin.close()
+        try:                       # the pipe's own end, taken here: asyncio logs one that nobody asked for, with a traceback
+            await asyncio.wait_for(proc.stdin.wait_closed(), 1)
+        except Exception:
+            pass
+
+
 class ClaudeCodeSession:
     """One long-lived `claude -p` process reused across turns (warm cache, no respawn)."""
 
@@ -370,7 +383,7 @@ class ClaudeCodeSession:
         try:
             proc.stdin.write(claude_message(images, text, independent=True))
             self.sent += 1   # the request is out: from here a cancel still costs it (Pipeline counts it, Spend.cut_short)
-            await asyncio.wait_for(proc.stdin.drain(), self.cfg.cli_timeout)   # a CLI that stops reading: a timeout
+            await written(proc, self.cfg.cli_timeout)
             out, usage, cost, is_error, used = await read_claude_turn(proc.stdout, on_delta, self.cfg.cli_timeout,
                                                                 self.cfg.cli_turn_budget)
         except (asyncio.CancelledError, asyncio.TimeoutError):
@@ -449,7 +462,7 @@ class ClaudeCodeAgent:
         try:
             proc.stdin.write(claude_message(images, text, independent=False))
             self._fresh_sent += 1   # out, and paid for from here on
-            await asyncio.wait_for(proc.stdin.drain(), self.cfg.cli_timeout)
+            await written(proc, self.cfg.cli_timeout)
             proc.stdin.close()
             out, usage, cost, is_error, used = await read_claude_turn(proc.stdout, on_delta, self.cfg.cli_timeout,
                                                                 self.cfg.cli_turn_budget)
@@ -735,7 +748,7 @@ class CodexAgent:
             try:
                 proc.stdin.write((in_answer_language(SYSTEM_PROMPT) + "\n\n" + text).encode())
                 self.sent += 1   # out, and paid for from here on
-                await asyncio.wait_for(proc.stdin.drain(), self.cfg.cli_timeout)
+                await written(proc, self.cfg.cli_timeout)
                 proc.stdin.close()
                 # Codex 0.165 sends its answer whole when it is done (one item.completed, no item.updated), and
                 # nothing at all while it thinks: a stream "quiet" for cli_timeout is one still working, so only the
