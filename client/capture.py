@@ -559,12 +559,22 @@ def _rects_mac(mon: dict, limit: int = 40) -> tuple[list, list] | None:
     return out, mine
 
 
+def _bold_font(size: int):
+    """A bold face this system has: Arial by the names Windows and macOS give its file, else DejaVu, which Linux has."""
+    from PIL import ImageFont
+    for name in ("arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    raise OSError("no bold face")
+
+
 def _name_own(img: Image.Image, box: tuple) -> None:
     """The name, with its highlighter stroke, in the middle of the painted area. Any font will do, and if none loads the grey stays plain."""
     x0, y0, x1, y1 = box
     try:
-        from PIL import ImageFont
-        font = ImageFont.truetype("arialbd.ttf", max(14, (x1 - x0) // 14))
+        font = _bold_font(max(14, (x1 - x0) // 14))
         draw = ImageDraw.Draw(img)
         l, t, r, b = draw.textbbox((0, 0), "sidenote", font=font)
         stroke = 2 + max(2, (b - t) // 6)                    # the highlighter under the word, and its gap
