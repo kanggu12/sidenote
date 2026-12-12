@@ -1864,6 +1864,11 @@ def _grabber():
     for removal), mss.mss on older releases."""
     import mss  # lazy: imported only where a screen is actually grabbed
 
+    if sys.platform == "darwin":
+        # A Retina screen at its own pixels: mss asks macOS for one pixel a point, half of them each way, and small type in
+        # a problem reached the model at half its size
+        import mss.darwin
+        mss.darwin.IMAGE_OPTIONS = mss.darwin.kCGWindowImageBoundsIgnoreFraming | mss.darwin.kCGWindowImageShouldBeOpaque
     return getattr(mss, "MSS", None) or mss.mss
 
 
@@ -1873,9 +1878,17 @@ DISPLAY_METRICS = (80, 78, 79, 76, 77)
 
 
 def display_signature() -> tuple:
-    """How many monitors there are and how big the whole desktop is, asked of Windows directly.
-    mss reads its monitor list once per grabber, so one plugged in or unplugged while this runs
+    """How many monitors there are and how big the whole desktop is, asked of Windows directly, and of macOS each
+    display's place and size. mss reads its monitor list once per grabber, so one plugged in or unplugged while this runs
     went unnoticed until the program was restarted (and the panel kept offering the old list)."""
+    if sys.platform == "darwin":
+        try:
+            import Quartz
+            _err, ids, n = Quartz.CGGetActiveDisplayList(16, None, None)
+            boxes = (Quartz.CGDisplayBounds(i) for i in ids[:n])
+            return tuple(tuple(int(v) for v in (b.origin.x, b.origin.y, b.size.width, b.size.height)) for b in boxes)
+        except Exception:
+            return ()
     if sys.platform != "win32":
         return ()
     try:
