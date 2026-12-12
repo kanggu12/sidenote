@@ -10,6 +10,10 @@ import io
 import json
 import os
 import re
+try:
+    import resource                  # what a process may hold; Windows has none
+except ImportError:
+    resource = None
 import shutil
 import signal
 import subprocess
@@ -391,7 +395,8 @@ else:
     with tempfile.TemporaryDirectory() as d:
         env = dict(os.environ, SIDENOTE_ANALYZER="mock", SIDENOTE_TRANSCRIBER="null", SIDENOTE_DATA_DIR=d)
         proc = subprocess.Popen([sys.executable, "-m", "desktop", "--port", str(port), "--no-browser", "--no-capture"],
-                                cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1])))
         app_log_file = Path(d) / "logs" / "app.log"
         seen = lambda: app_log_file.read_text() if app_log_file.is_file() else ""   # noqa: E731
         up = app.wait_for(lambda: app.health(port) is not None, timeout=60)
@@ -402,6 +407,9 @@ else:
         check("...as Sidenote, with the stand-in models", first.get("analyzer") == "mock", first)
         servers = subprocess.run(["pgrep", "-f", f"desktop --serve --port {port}"], capture_output=True, text=True).stdout.split()
         check("the server is a child process of its own", len(servers) == 1, servers)
+        if servers and sys.platform.startswith("linux"):
+            files = next(line.split()[3] for line in Path(f"/proc/{servers[0]}/limits").read_text().splitlines() if line.startswith("Max open files"))
+            check("...which may hold as many files and connections as it counts on, where the app was given 256", int(files) >= 4096, files)
         if servers:
             os.kill(int(servers[0]), signal.SIGKILL)
         time.sleep(2)
@@ -632,6 +640,17 @@ else:
         check("opened again while a copy runs with its capture program, it ends at once and starts nothing",
               code == 0 and took < 8 and not app.wait_for(lambda: app.port_free(port) is False, timeout=2),
               f"exit {code} after {took:.1f} s")
+
+
+print("[as many open files as the server counts on]")
+if sys.platform == "win32":
+    print("  skipped: Windows has no such limit")
+else:
+    said = subprocess.run([sys.executable, "-c", "import resource as r; _, h = r.getrlimit(r.RLIMIT_NOFILE); "
+                           "r.setrlimit(r.RLIMIT_NOFILE, (256, h)); from desktop import app; app._more_files(); "
+                           "print(r.getrlimit(r.RLIMIT_NOFILE)[0] >= min(4096, h if h != r.RLIM_INFINITY else 4096))"],
+                          cwd=str(ROOT), capture_output=True, text=True)
+    check("an app opened with 256 files at most raises that for itself and its children", said.stdout.strip() == "True", said.stdout + said.stderr)
 
 print("[the server role ends at once after its close-down, with jobs still running on its threads]")
 if sys.platform == "win32":

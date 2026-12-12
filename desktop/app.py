@@ -734,11 +734,25 @@ def _stop_on_signals() -> None:
     signal.signal(signal.SIGHUP, stop)
 
 
+def _more_files() -> None:
+    """An app opened from the Finder may hold 256 files and sockets at once, and the server counts on 512 connections beside
+    its files: past the limit a connection was dropped with no answer. Raised for this program, whose children inherit it."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = 4096 if hard == resource.RLIM_INFINITY else min(4096, hard)
+        if soft != resource.RLIM_INFINITY and soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    except (ImportError, OSError, ValueError):   # Windows has no such limit, and a system that refuses keeps its own
+        pass
+
+
 def run(args) -> int:
     """Start the server, Ollama when it is needed and the capture program, open the panel, and watch them."""
     global _JOIN_JOB
     _JOIN_JOB = _windows_job()
     _stop_on_signals()
+    _more_files()
     data = data_dir()
     logs = data / "logs"
     log = CappedLog(logs / "app.log")
