@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import forksafe                                      # every child process is started through its guard
+from . import tls                                           # the certificates the usage address is checked against
 from . import telemetry                                     # the log folder, where ./sidenote up leaves the account's name
 from .config import AGENT_LABELS as LABELS, agent_label as label   # the names the panel shows, kept beside the config
 from .analyzer import (INDEPENDENCE_NOTE, SYSTEM_PROMPT, AnalysisResult, OnDelta, build_user_text, in_answer_language,
@@ -921,7 +922,7 @@ def read_plan_usage() -> dict | None:
             return None
         req = urllib.request.Request(USAGE_URL, headers={"Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20",
                                                          "User-Agent": "sidenote"})
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=8, context=tls.context()) as r:
             return {**plan_usage(json.load(r)), "at": round(time.time())}
     except Exception:   # anything at all: the card shows nothing rather than an error, and nothing of the login reaches a log
         return None

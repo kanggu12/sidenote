@@ -1,7 +1,7 @@
 """The check for a newer release (server/updates.py), against a stand-in for GitHub's API and never GitHub itself: a
 newer release, the same, an older one, a pre-release, a draft, a reply that is not JSON, one that never comes and
 GitHub's rate limit; the request as it goes out (its User-Agent, no token, the ETag) and no retry before the next day's;
-a release page outside this repository refused; "Check for new versions" and SIDENOTE_UPDATE_CHECK=0 each stopping the
+a release page outside this repository refused; an https address checked against the system's certificates; "Check for new versions" and SIDENOTE_UPDATE_CHECK=0 each stopping the
 request entirely, and mock mode making none unless asked; the notice reaching a panel that connects later.
 
     SIDENOTE_ANALYZER=mock .venv/bin/python tests/update_check.py
@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -214,6 +215,41 @@ U.MAX_BYTES, saved_max = 1000, U.MAX_BYTES
 got = ask(release("v" + NEWER))
 U.MAX_BYTES = saved_max
 check("a reply longer than any release is not one", got == "not a release (too long)", got)
+
+print("\n[the certificates an https address is checked against]")
+# The system's own, not a file beside Python: the app's Python has none on a Mac, and every request through it failed there
+check("they are read through the system's store", type(U.tls.context()).__module__.startswith("truststore"), type(U.tls.context()))
+contexts, open_was = [], U.urllib.request.urlopen
+U.urllib.request.urlopen = lambda *a, **k: contexts.append(k.get("context")) or open_was(*a, **k)
+fresh()
+ask(release("v" + NEWER))
+U.urllib.request.urlopen = open_was
+check("...and the releases are asked for with them", [type(x).__module__.split(".")[0] for x in contexts] == ["truststore"], contexts)
+key, cert = TMP / "key.pem", TMP / "cert.pem"
+subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
+                "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert)],
+               check=True, capture_output=True)
+secure = ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
+over = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+over.load_cert_chain(cert, key)
+secure.socket = over.wrap_socket(secure.socket, server_side=True)
+threading.Thread(target=secure.serve_forever, daemon=True).start()
+address = f"https://127.0.0.1:{secure.server_address[1]}{LATEST}"
+REPLY.clear()
+REPLY.update(release("v" + NEWER))
+SEEN.clear()
+try:
+    U.fetch(address)
+    got = "read"
+except Exception as exc:
+    got = str(exc)
+check("a server whose certificate the system does not know is refused, and gets no request", "CERTIFICATE_VERIFY_FAILED" in got and not SEEN, (got, SEEN))
+# one the system's store has is read (where OpenSSL's own variable can add it to the store: on Linux)
+if sys.platform.startswith("linux"):
+    run = subprocess.run([sys.executable, "-c", f"from server import updates as U; print(U.fetch({address!r})[0])"], cwd=ROOT, capture_output=True, text=True,
+                         timeout=60, env={**os.environ, "SSL_CERT_FILE": str(cert), "SIDENOTE_LOG_PATH": str(TMP / "tls" / "events.jsonl")})
+    check("...and one it knows is read", run.stdout.strip().endswith("200"), run.stdout[-200:] + run.stderr[-300:])
+secure.shutdown()
 
 print("\n[the release's page]")
 for name, url in (("another site", f"https://evil.example.com/kanggu12/sidenote/releases/tag/v{NEWER}"),

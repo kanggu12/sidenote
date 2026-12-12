@@ -386,7 +386,11 @@ fake_home = Path(LOGS) / "fake-home"
 os.environ["HOME"] = str(fake_home)
 cred = fake_home / ".claude" / ".credentials.json"
 cred.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok-test", "expiresAt": (time.time() + 3600) * 1000, "subscriptionType": "max", "rateLimitTier": "default_claude_max_20x"}}))
+contexts, open_was = [], agents.urllib.request.urlopen
+agents.urllib.request.urlopen = lambda *a, **k: contexts.append(k.get("context")) or open_was(*a, **k)
 q = agents.read_plan_usage()
+agents.urllib.request.urlopen = open_was
+check("the plan is asked for by the certificates the system has", [type(x).__module__.split(".")[0] for x in contexts] == ["truststore"], contexts)
 check("the server reads what is left with the CLI's own login", q is not None and q["week"]["used"] == 4.0 and heard == ["Bearer tok-test"], q)
 check("...and names the plan from that login, Max 20x, not the name a check gave before a new sign-in", agents._claude_plan() == "Max 20x")
 cred.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok-old", "expiresAt": (time.time() - 60) * 1000, "subscriptionType": "pro"}}))

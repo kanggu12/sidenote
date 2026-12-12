@@ -23,6 +23,7 @@ from typing import Awaitable, Callable
 from urllib.parse import urlsplit
 
 from . import telemetry
+from . import tls
 from .config import CONFIG
 from .version import VERSION
 
@@ -105,7 +106,7 @@ def fetch(url: str, etag: str = "", timeout: float = TIMEOUT_SEC) -> tuple[int, 
         headers["If-None-Match"] = etag   # the reply before: an unchanged release comes back as 304, with no body
     request = urllib.request.Request(url, headers=headers)   # no Authorization: the request carries no token
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        with urllib.request.urlopen(request, timeout=timeout, context=tls.context()) as reply:
             # one byte past the cap, so a reply over it is told from one that fills it exactly
             return reply.status, reply.read(MAX_BYTES + 1), reply.headers.get("ETag") or "", dict(reply.headers)
     except urllib.error.HTTPError as err:
