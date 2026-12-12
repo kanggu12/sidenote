@@ -396,6 +396,49 @@ check("...and names the plan from that login, Max 20x, not the name a check gave
 cred.write_text(json.dumps({"claudeAiOauth": {"accessToken": "tok-old", "expiresAt": (time.time() - 60) * 1000, "subscriptionType": "pro"}}))
 check("a token run out is not used: the CLI refreshes it, the server never does", agents.read_plan_usage() is None and len(heard) == 1)
 check("...and a Pro login is called Pro", agents._claude_plan() == "Pro")
+# A Mac's Claude Code keeps its login in the Keychain and no file: read there with macOS's own `security`, by the plan's reading alone
+cred.unlink()
+on_a_mac, asked_for, answers = types.SimpleNamespace(**{**vars(sys), "platform": "darwin"}), [], []
+
+
+def _security(args, **kw):
+    asked_for.append((list(args), kw.get("timeout")))
+    code, out = answers.pop(0)
+    if code is None:
+        raise subprocess.TimeoutExpired(args, 5)
+    return subprocess.CompletedProcess(args, code, out, "")
+
+
+real_sys, real_run = agents.sys, subprocess.run
+config_dir = os.environ.pop("CLAUDE_CONFIG_DIR", None)
+agents.sys, subprocess.run = on_a_mac, _security
+held = json.dumps({"claudeAiOauth": {"accessToken": "tok-keychain", "expiresAt": (time.time() + 3600) * 1000, "subscriptionType": "max", "rateLimitTier": "default_claude_max_5x"}})
+try:
+    heard.clear()
+    check("on a Mac the plan's name asks the Keychain nothing by itself", agents._claude_plan() is None and not asked_for)
+    answers.append((0, held + "\n"))
+    q = agents.read_plan_usage()
+    check("on a Mac with no login file the plan is read with the Keychain's", q is not None and heard == ["Bearer tok-keychain"], (q, heard))
+    check("...asked of macOS's own program, for Claude Code's item, with an end to the wait", asked_for == [(["/usr/bin/security", "find-generic-password",
+          "-s", "Claude Code-credentials", "-w"], 5)], asked_for)
+    check("...and the plan is named from it", agents._claude_plan() == "Max 5x" and len(asked_for) == 1)
+    answers.append((44, ""))
+    check("...signed out (no such item): nothing is read, and it is asked again later", agents.read_plan_usage() is None and not agents._keychain["closed"]
+          and agents._claude_plan() is None)
+    answers.append((None, ""))
+    check("...a question nobody answers ends by itself", agents.read_plan_usage() is None and agents._keychain["closed"])
+    was = len(asked_for)
+    check("...and is not put again in this run", agents.read_plan_usage() is None and len(asked_for) == was)
+    agents._keychain.update(login={}, closed=False)
+    os.environ["CLAUDE_CONFIG_DIR"] = "/elsewhere"
+    check("...nor asked for a config folder of one's own, whose login is another", agents.read_plan_usage() is None and len(asked_for) == was)
+finally:
+    agents.sys, subprocess.run = real_sys, real_run
+    agents._keychain.update(login={}, closed=False)
+    os.environ.pop("CLAUDE_CONFIG_DIR", None)
+    if config_dir is not None:
+        os.environ["CLAUDE_CONFIG_DIR"] = config_dir
+check("off a Mac `security` is never looked for", agents._keychain_login() == {})
 usage_srv.shutdown()
 os.environ["HOME"] = home_was or "/root"
 app_src = (ROOT / "server" / "app.py").read_text(encoding="utf-8")

@@ -860,14 +860,56 @@ def _signed_in_email() -> str | None:
     return _newest["email"]
 
 
+# On a Mac Claude Code keeps its login in the Keychain and writes no file. It puts it there with macOS's own `security`, which
+# may therefore read it back with no question to the person. Read where the plan's usage is (read_plan_usage, in a thread),
+# and kept here for the plan's name; not asked again in this run once macOS would not give it.
+KEYCHAIN_ITEM = "Claude Code-credentials"
+_keychain: dict = {"login": {}, "closed": False}
+_NO_SUCH_ITEM = 44   # what `security` ends with when there is no such item: not signed in
+
+
+def _keychain_login() -> dict:
+    """Claude Code's login from the Mac's Keychain, as its file holds it elsewhere ({} for none). Not for a config folder of
+    the person's own (CLAUDE_CONFIG_DIR), whose login has another name there: this one would be another account's."""
+    if sys.platform != "darwin" or _keychain["closed"] or os.environ.get("CLAUDE_CONFIG_DIR"):
+        return {}
+    try:
+        with forksafe.native_work():
+            got = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_ITEM, "-w"],
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):   # a question nobody answered: not put again
+        _keychain["closed"] = True
+        return {}
+    if got.returncode:
+        _keychain["closed"] = got.returncode != _NO_SUCH_ITEM
+        return {}
+    try:
+        held = json.loads(got.stdout)
+    except ValueError:
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
+def _claude_login(ask_keychain: bool = False) -> dict:
+    """What Claude Code's login says of itself (its claudeAiOauth), from its file, or from a Mac's Keychain: asked now, or
+    as it was when last asked, which takes no time."""
+    try:
+        with open(login_file("claude-code"), encoding="utf-8") as f:
+            held = json.load(f)
+    except (OSError, TypeError):
+        if ask_keychain:
+            _keychain["login"] = _keychain_login()
+        held = _keychain["login"]
+    except ValueError:
+        return {}
+    oauth = held.get("claudeAiOauth") if isinstance(held, dict) else None
+    return oauth if isinstance(oauth, dict) else {}
+
+
 def _claude_plan() -> str | None:
     """The plan of the login Claude Code holds now, from that login itself: "Max 20x", "Pro". The name `claude auth status` gave at the
     last check stood as "Pro" after a sign-in with another account on Max."""
-    try:
-        with open(login_file("claude-code"), encoding="utf-8") as f:
-            oauth = json.load(f).get("claudeAiOauth") or {}
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
+    oauth = _claude_login()
     kind, tier = str(oauth.get("subscriptionType") or ""), str(oauth.get("rateLimitTier") or "")
     times = re.search(r"max_(\d+)x", tier)
     if kind == "max" and times:
@@ -913,10 +955,8 @@ def plan_usage(body: dict) -> dict:
 
 def read_plan_usage() -> dict | None:
     """Claude Code's plan usage now, or None: no login, a token run out that the CLI has not refreshed yet, no network. Blocking (a thread)."""
-    path = login_file("claude-code")
     try:
-        with open(path, encoding="utf-8") as f:
-            oauth = json.load(f).get("claudeAiOauth") or {}
+        oauth = _claude_login(ask_keychain=True)
         token = oauth.get("accessToken")
         if not isinstance(token, str) or not token or (oauth.get("expiresAt") or 0) / 1000 < time.time() + 30:
             return None
