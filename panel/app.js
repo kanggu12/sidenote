@@ -6321,7 +6321,8 @@ onSheets("keydown", (e) => {
     fitWords();
   }
   // Escape puts back what the server holds; the sheet's own Escape then closes it, as it does from anywhere in it
-  else if (e.key === "Escape") box.value = (settingsValues[box.dataset.set] || []).join(", ");
+  // Not an input method's: in Japanese or Chinese, Escape takes back the word being put together, and on a Mac it comes by its name
+  else if (e.key === "Escape" && !imeKey(e)) box.value = (settingsValues[box.dataset.set] || []).join(", ");
 });
 // Leaving the box sends what was typed, and the redraw that waited comes once the focus has moved on
 onSheets("focusout", (e) => {
@@ -6482,7 +6483,7 @@ onSheets("click", (e) => {
 $("settings-body").addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !termsPick || !e.target.closest?.(".terms-area, [data-terms]")) return;
   e.stopPropagation();   // never the sheet's: an Escape that ends a Korean syllable being put together closed it, text and all
-  if (e.isComposing || e.keyCode === 229) return;
+  if (imeKey(e)) return;
   e.preventDefault();
   termsClose();
 });
@@ -6536,7 +6537,7 @@ function sheetPlumbing(sheetId, overlayId, close) {
   $(overlayId).addEventListener("click", (e) => { if (pressed && e.target === $(overlayId)) close(); pressed = false; });
 }
 $("settings").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { e.stopPropagation(); closeSettings(); return; }
+  if (e.key === "Escape") { e.stopPropagation(); if (!imeKey(e)) closeSettings(); return; }
   if (e.key !== "Tab") return;
   // Without this the keyboard walks out of the dialog and into the page behind it, which is still
   // there: the next Tab lands on a card button nobody can see.
@@ -7339,6 +7340,8 @@ function clearShown() {
 // has its button. Never while typing in a field or a list or inside the settings sheet, and never with Ctrl, Alt or Meta held:
 // those keys belong to the browser and to what is typed. Escape closes what is open, and the scroll keys that stop the
 // following of new answers stay as they were.
+// A key an input method takes while a word is being put together (229 from the engines that say no more)
+const imeKey = (e) => e.isComposing || e.keyCode === 229;
 // The letter a key stands for: what it types, or where a layout or an input method types another script there (ㅓ for j on a
 // Korean keyboard), the letter of its place on the keyboard. A letter with Shift held is none (? is Shift with /, and is one)
 function shortcutKey(e) {
@@ -8778,6 +8781,7 @@ function setupLost(m) {
 }
 sheetPlumbing("setup", "setup-overlay", () => closeSetup());
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && imeKey(e)) return;
   if (e.key === "Escape") {
     if (!$("keys-overlay").hidden) { closeKeys(); return; }
     if (!$("heard-overlay").hidden) { closeHeard(); return; }
