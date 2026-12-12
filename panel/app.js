@@ -6738,6 +6738,7 @@ function comboToggle(btn) {
   const list = btn.parentElement.querySelector(".combo-list");
   if (!list) return;
   const home = list.parentElement;
+  btn.focus({ preventScroll: true });     // Safari gives a button it is clicked on no focus, and the list's keys are read from it
   list.hidden = false;
   document.body.appendChild(list);        // out of the scroller, so nothing can cut it off
   btn.setAttribute("aria-expanded", "true");
