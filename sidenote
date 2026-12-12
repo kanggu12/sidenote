@@ -112,7 +112,7 @@ BUSY_MODEL="$(setting SIDENOTE_LOCAL_BUSY_MODEL auto)"         # for while the G
 # The models `llm pull` fetches when none are named: the ones set, or for "auto" the largest measured model that fits
 # this machine's GPU and its smaller one (server/models.py reads the profiles, server/hardware.py the GPU). Nothing
 # when no NVIDIA or AMD GPU has room for the smallest: the cloud agent then solves every problem. A Mac's own GPU is out
-# of a container's reach: with Docker on a Mac the model runs in Ollama for Mac, named in .env (docs/README.md, With Docker).
+# of a container's reach: with Docker on a Mac the model runs in Ollama for Mac, named in .env (docs/README.md, Docker on a Mac).
 models_to_pull() {
   python3 - "$LOCAL_MODEL" "$BUSY_MODEL" <<'PY'
 import sys
@@ -228,8 +228,8 @@ no_fit() {
   # Docker on a Mac has no GPU at all: the model runs in Ollama for Mac, on Apple silicon's GPU, which the server asks.
   # Said as a GPU that fits none, a CPU model was all a 48 GB Mac was pointed at
   if [ "$ON_MAC" = 1 ]; then
-    "$1" "$(L "Local model: Docker on a Mac has no GPU; Ollama for Mac runs it on Apple silicon (docs/README.md, With Docker)" \
-              "이 PC의 모델: Mac의 Docker에는 GPU 없음, Ollama for Mac이 Apple silicon에서 실행 (docs/README.md, With Docker)")"
+    "$1" "$(L "Local model: Docker on a Mac has no GPU; Ollama for Mac runs it on Apple silicon (docs/README.md, Docker on a Mac)" \
+              "이 PC의 모델: Mac의 Docker에는 GPU 없음, Ollama for Mac이 Apple silicon에서 실행 (docs/README.md, Docker on a Mac)")"
     return 0
   fi
   if [ "$AGENT" = off ]; then      # and no agent either: then nothing solves, which is not a choice to leave quiet

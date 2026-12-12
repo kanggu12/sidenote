@@ -67,15 +67,14 @@ What each setup needs before its first start. The memory, GPU and disk each mode
 [What was measured](#what-was-measured), at the end of this section.
 
 - **The app**: Windows 10 or 11; macOS 14 or newer on Apple silicon; or Linux with an X11 session and glibc 2.35 or
-  newer (Ubuntu 22.04 or newer, Debian 12 or newer). [Ollama](https://ollama.com/download) runs the local model. On a
-  Mac the sound needs a loopback input such as BlackHole.
+  newer (Ubuntu 22.04 or newer, Debian 12 or newer). [Ollama](https://ollama.com/download) runs the local model.
 - **Docker**: Docker with its Compose plugin, `docker compose` 2.24 or newer, and `python3` (both inside WSL on Windows;
   on a Debian or Ubuntu desktop also `python3-venv`, for the capture program's packages),
   and for an NVIDIA GPU on Linux the NVIDIA Container Toolkit. `./sidenote doctor` checks the Compose version. On Windows, also Python 3 for Windows (the `py` command); `./sidenote setup-capture`
   installs the capture program's packages into it.
 - **Docker on a Mac**: Docker Desktop, `python3`, and [Ollama for Mac](https://ollama.com/download), which runs the
-  local model on Apple silicon's GPU (Docker on a Mac has none): [With Docker](#with-docker) says how. For the sound, a
-  loopback input such as BlackHole. Not yet measured on a Mac: how fast the models are there and how well they answer.
+  local model on Apple silicon's GPU (Docker on a Mac has none): [Docker on a Mac](#docker-on-a-mac) says how. Not yet
+  measured on a Mac: how fast the models are there and how well they answer.
 - **The local model**: an NVIDIA or AMD GPU, or a Mac's Apple silicon. Sidenote reads its memory and picks the largest
   measured model that fits: `gemma4:26b` on 24 GB, `gemma4:e4b` on 10 to 22 GB, `gemma4:e2b` on 8 GB. A Mac's GPU works
   in the Mac's own memory and gets as much of it as macOS lets it use (two thirds on a Mac with up to 36 GB, three
@@ -160,11 +159,17 @@ Install Sidenote, start it once, and add what solves: the local model, the cloud
    model for this GPU with **Download**, shows how far
    the download has got, and says when the model is ready. Without Ollama, the agent solves everything; turn **Local
    model** off in **Solver settings** so the panel stops asking for it.
-4. On macOS, the first capture makes macOS ask for **Screen Recording** for Sidenote. Choose **Open System Settings**
-   and turn Sidenote on, then quit Sidenote from its menu bar icon's menu and open it again: until then the screen holds
-   only the desktop picture. For the speaker sound, install BlackHole (`brew install blackhole-2ch`), make a
-   **Multi-Output Device** of your speakers and BlackHole in **Audio MIDI Setup**, and choose it as the output; macOS
-   then asks once for the microphone, as Sidenote hears BlackHole as an input.
+4. On macOS, allow what it asks for, in **System Settings**, **Privacy & Security**:
+
+   | Permission | What it is for | Without it |
+   |:---|:---|:---|
+   | **Screen & System Audio Recording** (**Screen Recording** on macOS 14) | The screen, the sound the Mac plays and the windows' titles | No screen and no sound is sent; the panel and the menu bar icon say so |
+   | **Accessibility** | Telling a private window of Chrome, Edge or Safari from an ordinary one, for **Skip windows** | The other words of **Skip windows** work; a note under them says what cannot be told |
+
+   macOS asks for the first as the first capture starts: choose **Open System Settings** and turn Sidenote on. The
+   capture begins within a few seconds, with nothing to open again (macOS may offer **Quit & Reopen**: either choice
+   works). It asks for the second when you choose **Allow Accessibility…** in Sidenote's menu bar icon. The sound is the
+   Mac's own output, with no driver to install.
 
 To install from a browser instead, download the app for your system from the
 [release](https://github.com/kanggu12/sidenote/releases/latest), `sidenote-server-0.14.5-windows-x64.zip`,
@@ -192,7 +197,7 @@ When it starts, the app starts Ollama if it is installed but not running, and wh
 started that stops. **Quit Sidenote** in its icon's menu, in the tray or the menu bar, stops everything. Starting the
 app again while it runs opens the panel, and starting it while it is still closing down starts it once that is done.
 `SIDENOTE_*` settings (section 12) are read from the environment the app starts with. Options go after `Sidenote.exe`,
-after `Sidenote.app/Contents/MacOS/Sidenote` on macOS, or after the Linux `Sidenote`:
+after `open -a Sidenote --args` on macOS (with Sidenote quit first), or after the Linux `Sidenote`:
 
 | Option | Meaning |
 |:---|:---|
@@ -200,6 +205,9 @@ after `Sidenote.app/Contents/MacOS/Sidenote` on macOS, or after the Linux `Siden
 | `--no-capture` | Start the server and the panel only |
 | `--port 8778` | The server's port on 127.0.0.1 (default 8777) |
 | `--check` | Start the server with stand-in models on a free port, check that it answers, and stop |
+
+On macOS a setting goes in the same way, `open -a Sidenote --env SIDENOTE_LANG=ko`, and Screen Recording is asked for
+Sidenote; the program inside the app started by its path counts as Terminal's, which macOS then asks about instead.
 
 On Linux, `./Sidenote/Sidenote --check` prints its result in the terminal, and on macOS
 `/Applications/Sidenote.app/Contents/MacOS/Sidenote --check` in Terminal. The Windows app has no console, so there it
@@ -248,19 +256,29 @@ hand). The steps of `install`, by hand:
 
 #### Docker on a Mac
 
-On a Mac, the first capture asks for **Screen Recording** for your terminal: allow it, then run `./sidenote
-capture-stop` and `./sidenote capture --up`, as the program started without it goes on without it. Docker on a Mac has no GPU, so the local model runs in Ollama on the Mac, which the server asks. In the
-`sidenote` folder, with [Homebrew](https://brew.sh):
+Docker on a Mac has no GPU, so the local model runs in Ollama on the Mac and the server asks it there. Set it up before
+`./sidenote install`, which then leaves the model container out. In the `sidenote` folder, with
+[Homebrew](https://brew.sh), and with `26b` in place of `e4b` on a Mac of 32 GB or more:
 
 ```bash
-M=e4b                       # 26b on a Mac of 32 GB or more
+M=e4b
 brew install ollama && brew services start ollama
 ollama pull gemma4:$M
 printf "FROM gemma4:$M\nPARAMETER num_ctx 16384\nPARAMETER num_batch 1152\n" > /tmp/Modelfile
 ollama create sidenote-gemma4:$M -f /tmp/Modelfile
 printf "SIDENOTE_LOCAL_URL=http://host.docker.internal:11434/v1\nSIDENOTE_LOCAL_MODEL=sidenote-gemma4:$M\n" >> .env
-./sidenote up
+./sidenote install
+./sidenote capture --up
 ```
+
+- Where Sidenote was installed before this, `./sidenote up` in place of `install` takes the new lines in, and removes the
+  model container it no longer uses.
+- The first capture makes macOS ask for **Screen Recording** for your terminal, which started it: turn it on, and the
+  capture begins by itself. **Accessibility**, for private windows, is the terminal's as well
+  ([what each is for](#the-app)).
+- `brew services start` starts Ollama at every login. `brew services stop ollama` ends that; the Ollama app from its own
+  site is turned off under **Login Items** in **System Settings**.
+- Without Ollama, leave those lines out: a signed-in agent solves everything.
 
 ### The cloud agent
 

@@ -86,7 +86,7 @@ capture program on its own](docs/capture-client.md) for another PC.
 
 It reads every screen first on your GPU (NVIDIA, AMD or Apple silicon), with no account. Install Ollama, start Sidenote
 again, and choose **Download** on the panel's **Local model** card. With Docker, `./sidenote llm pull` instead
-([on a Mac](docs/README.md#with-docker), Ollama for Mac).
+([on a Mac](docs/README.md#docker-on-a-mac), Ollama for Mac).
 
 | System | Install Ollama |
 |:---|:---|
