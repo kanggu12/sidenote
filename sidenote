@@ -2283,6 +2283,10 @@ cmd_uninstall() {   # take back everything this project put on the PC
                   "여기서는 WSL이 Windows 프로그램을 실행할 수 없어 바탕화면 바로가기와 아이콘이 남아 있습니다. Windows 터미널에서 이 명령으로 지웁니다:")"
       echo "      $(win_remove_command)" ;;
   esac
+  if [ "$ON_MAC" = 1 ]; then   # the capture program's lock (client/capture.py, lock_path): empty, its folder the app's where there is one
+    rm -f "$HOME/Library/Application Support/Sidenote/sidenote-capture-$(id -u)-"*.lock 2>/dev/null || true
+    rmdir "$HOME/Library/Application Support/Sidenote" 2>/dev/null || true
+  fi
   if [ "$data" != 1 ]; then
     echo "  $(L "History, settings and logs kept: " "기록, 설정, 로그는 남겼습니다: ")$LOG_PATH$size"
     echo "  ${D}$(L "(installing again goes on with them. A copy: ./sidenote backup. To remove them too: ./sidenote uninstall --yes --data)" \

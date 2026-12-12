@@ -4183,9 +4183,16 @@ class OneCapture:
     def lock_path(self) -> str:
         """The file locked off Windows: in the user's own runtime folder (gone at log out) or else the temporary
         folder, named for the user, since that folder is shared, and for the server. It holds nothing and is not
-        deleted: taking away a file that a program has locked would let the next start lock a new one beside it."""
+        deleted: taking away a file that a program has locked would let the next start lock a new one beside it. macOS
+        does that itself, to a temporary file nobody opened for three days, so there it is kept with Sidenote's data."""
         import tempfile
         folder = os.environ.get("XDG_RUNTIME_DIR", "")
+        if sys.platform == "darwin":
+            folder = os.path.expanduser("~/Library/Application Support/Sidenote")
+            try:
+                os.makedirs(folder, mode=0o700, exist_ok=True)
+            except OSError:                                   # the temporary folder, below
+                pass
         if not os.path.isdir(folder):                         # not set, or set to what is not there
             folder = tempfile.gettempdir()
         return os.path.join(folder, f"sidenote-capture-{os.getuid()}-{self.name}.lock")
