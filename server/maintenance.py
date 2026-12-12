@@ -225,6 +225,9 @@ def checks(f: dict) -> list[dict]:
                           t("{used} of {total} GB in use", used=f"{gpu['used'] / 1024:.1f}", total=f"{gpu['total'] / 1024:.1f}")
                           + (f" · {gpu['util']}%" if gpu.get("util") is not None else ""),
                           t("Free GPU in the local model's card, or close what else uses it") if share > 0.97 else ""))
+    elif f.get("gpu_is"):   # a GPU that gives no reading of its use (a Mac's): which it is, and what a model has of it
+        name, memory = f["gpu_is"]
+        out.append(_check("gpu", "GPU", OK, t("{name} · {gb} GB for a model", name=name, gb=f"{memory:g}")))
     else:
         out.append(_check("gpu", "GPU", IDLE, t("No reading")))
     # The answers that ended in an error in the last day, from the events (errors_since): a key to the Log section, where

@@ -1236,11 +1236,17 @@ def gpu_memory_gb() -> float | None:
     reading = read_gpu()
     if reading and reading.get("total"):
         return round(reading["total"] * 1048576 / 1e9, 1)
+    gpu = host_gpu()
+    return gpu[1] if gpu else 0.0   # 0: looked, and there is none the local model can use
+
+
+def host_gpu() -> tuple[str, float] | None:
+    """This machine's own GPU that a local model would run on, looked for once: its name and the GB a model has of it."""
     if not _HOST_GPU:
         from . import hardware
         with forksafe.native_work():   # its tools are child processes, kept away from a decode as every spawn is
             gpu = hardware.best(hardware.detect())
-        _HOST_GPU.append(gpu.memory_gb if gpu else 0.0)   # 0: looked, and there is none the local model can use
+        _HOST_GPU.append((gpu.name, gpu.memory_gb) if gpu else None)
     return _HOST_GPU[0]
 
 
@@ -2756,7 +2762,7 @@ def maintenance_facts(app) -> dict:
         "local": eng["local"],
         "agent": eng["agent"], "search": eng.get("search") or {},
         "runner": bool(CONFIG.runner_url) and STATE.runner_ok,
-        "disk": disk, "gpu": read_gpu(),
+        "disk": disk, "gpu": (reading := read_gpu()), "gpu_is": None if reading else host_gpu(),
         "errors_day": maintenance.errors_since(log_dir, now - 86400) if log_dir is not None else None,
     }
 

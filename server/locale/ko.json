@@ -376,6 +376,7 @@
  "history {mb} of {cap} MB": "기록 {mb}/{cap}MB",
  "Disk": "디스크",
  "No reading": "측정값 없음",
+ "{name} · {gb} GB for a model": "{name} · 모델이 쓸 수 있는 메모리 {gb}GB",
  "Screen Recording not allowed": "화면 기록 허용 안 됨",
  "Allow it in System Settings, Privacy & Security": "시스템 설정 > 개인정보 보호 및 보안에서 허용",
  "{name} is a link, not a file of Sidenote's: no backup is made": "{name} 항목이 링크라 Sidenote의 파일이 아님: 백업하지 않음",
