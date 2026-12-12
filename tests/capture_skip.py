@@ -717,6 +717,23 @@ class FakeQuartz:
 
     def __init__(self, windows):
         self.windows, self.asked = windows, []
+        self.allowed, self.prompts = True, 0        # Screen Recording, as macOS tells it to this process
+        self.session, self.asleep = {"kCGSSessionOnConsoleKey": True}, False
+
+    def CGPreflightScreenCaptureAccess(self):
+        return self.allowed
+
+    def CGRequestScreenCaptureAccess(self):
+        self.prompts += 1
+
+    def CGSessionCopyCurrentDictionary(self):
+        return self.session
+
+    def CGMainDisplayID(self):
+        return 1
+
+    def CGDisplayIsAsleep(self, display):
+        return self.asleep
 
     def CGWindowListCopyWindowInfo(self, options, relative):
         self.asked.append((options, relative))

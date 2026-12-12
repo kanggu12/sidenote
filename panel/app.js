@@ -2455,6 +2455,18 @@ function card(s, pill, facts, note = "") {
   // model, its device or its monitor depends on what the server has sent so far.
   return { s, pill, facts: facts.filter(([, v]) => v), note };
 }
+// Whether the capture program is a Mac's: the one connected says its system, else this browser's is the best guess
+const onCapMac = () => (capture.clients > 0 ? capSystem(capture.who?.system) === "macOS" : onMac());
+// The permission by the name System Settings gives it: macOS 15 took the sound in and renamed it
+const recordingName = () => (Number(/^macOS (\d+)/.exec(capture.who?.system || "")?.[1] || 15) >= 15 ? t("Screen & System Audio Recording") : t("Screen Recording"));
+// What to do about it. On the Mac itself the words open the page of System Settings it is on
+function allowRecording() {
+  const name = `<b>${recordingName()}</b>`;
+  const where = onMac() ? `<a href="x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture">${t("System Settings")}</a>` : t("System Settings");
+  // started by ./sidenote, the program is the terminal's to macOS, which lists the terminal there and no Sidenote
+  return capture.who?.started === "terminal" ? t("Allow {name} for your terminal in {where} · it goes on by itself", { name, where })
+    : t("Allow {name} in {where} · it goes on by itself", { name, where });
+}
 function screenState() {
   const caps = capture.caps || {};
   // No socket, or no capture message yet: nothing is known, so nothing is claimed.
@@ -2474,6 +2486,8 @@ function screenState() {
   // The age is a server stamp, so it is read against the server's clock (serverNow), not this
   // browser's. Null when no frame has arrived yet, which is not an error, only a quiet start.
   const age = capture.last_frame ? fmtAgo(serverNow() - capture.last_frame) : null;
+  // macOS has not allowed the program to read the screen (caps.screen_denied): it sends none, and goes on by itself once allowed
+  if (caps.screen_denied) return card("bad", t("Not allowed"), [[t("Monitor"), monitorText()]], allowRecording());
   const facts = [[t("Monitor"), monitorText()], [t("Last screen"), age || t("When the screen changes")]];
   // A window of Skip windows is on screen, so the capture program sends nothing: said as a caution, and never which
   // window (its title stays in that program). It goes on by itself once the window is gone
@@ -2532,6 +2546,7 @@ function audioState() {
   if (capture.clients === 0) return card("idle", t("No program"), []);
   // Started with --no-audio: the program never opened a device, so the panel's switch is moot.
   if (caps.no_audio) return card("off", t("No sound"), [], t("The capture was started with {cmd}", { cmd: "<code class=\"cmd\">--no-audio</code>" }));
+  if (caps.audio === false && caps.screen_denied) return card("bad", t("Not allowed"), [], t("It comes with the screen's permission"));
   if (caps.audio === false) {
     return card("warn", t("Device error"), [[t("Device"), device || t("Not found")]],
       t("Check the speakers and microphone, then restart the capture"));
@@ -3164,6 +3179,10 @@ function renderAlerts() {
   if (wsState === "up" && capture.clients === 0 && (capture.screen_on || capture.audio_on)) {
     out.push(alertHtml("warn", `<b>${t("Capture program not connected")}</b> ${startHint()}`,
       `<button type="button" class="btn sm" data-open-capture>${PLUG_MARK}<span>${t("Capture connection")}</span></button>`));
+  }
+  // connected and kept from the screen by macOS: nothing can come until the person allows it
+  if (wsState === "up" && capture.clients > 0 && capture.caps?.screen_denied && (capture.screen_on || capture.audio_on)) {
+    out.push(alertHtml("bad", `<b>${t("Nothing can be captured yet")}</b> ${allowRecording()}`, ""));
   }
   // A drawn region is easy to forget and it decides everything that follows: with one set, the models
   // only ever see that patch. It once cost a sitting: a region drawn on an old screen left every answer
@@ -8520,7 +8539,7 @@ function setupParts(id) {
       ["act", `<div class="setup-act"><button type="button" class="btn sm" data-setup="shot"${!up || none ? " disabled" : ""}`
         + `${none ? ` aria-describedby="setup-first" title="${escapeHtml(t("The capture program comes first"))}"` : ""}>${t("Show the screen it receives")}</button></div>`],
       ["shot", shot],
-      ["mac", onMac() ? `<p class="setup-note">${t("On a Mac, the capture program needs Screen Recording in System Settings, Privacy & Security")}</p>` : ""],
+      ["mac", onCapMac() && !(capture.clients > 0) ? `<p class="setup-note">${t("macOS asks once to record the screen: allowed, it covers the sound too")}</p>` : ""],
       ["rows", setupRows("monitor", "monitor_follow", "skip_windows")],
     ];
   }

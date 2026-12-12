@@ -2747,7 +2747,8 @@ def maintenance_facts(app) -> dict:
         "capture": {"clients": STATE.captures, "who": STATE.capture_who or {}, "screen_on": STATE.screen_on,
                     "audio_on": STATE.audio_on, "frame_age": (now - STATE.last_seen_ts) if STATE.last_seen_ts else None,
                     "connected_for": (now - STATE.capture_since) if STATE.capture_since and STATE.captures else None,
-                    "skipping": (STATE.capture_caps or {}).get("skipping") is True},
+                    "skipping": (STATE.capture_caps or {}).get("skipping") is True,
+                    "screen_denied": (STATE.capture_caps or {}).get("screen_denied") is True},
         "speech": {"enabled": CONFIG.audio_enabled and CONFIG.transcriber != "null", "transcriber": CONFIG.transcriber,
                    "available": bool(getattr(tr, "available", False)), "failed": bool(getattr(app.state, "speech_failed", False)),
                    "down": getattr(tr, "reachable", True) is False,   # the speech service does not answer
@@ -4104,7 +4105,9 @@ def create_app() -> FastAPI:
                     # "following": the monitor it reads while following the changing screen moved it off the chosen one;
                     # "follow_ok": whether it can follow at all (it reads the window list that finds this tool's panel)
                     caps = {k: data[k] for k in ("screen", "audio", "audio_device", "monitor", "no_audio", "monitors",
-                                                 "code", "skipping", "skip_limit", "following", "follow_ok") if k in data}
+                                                 "code", "skipping", "skip_limit", "following", "follow_ok", "screen_denied") if k in data}
+                    if "screen_denied" in caps:   # macOS has not allowed the program Screen Recording: no screen, no sound
+                        caps["screen_denied"] = caps["screen_denied"] is True
                     if "follow_ok" in caps:
                         caps["follow_ok"] = caps["follow_ok"] is True    # a yes or a no, whatever a client sends
                     if "skipping" in caps:

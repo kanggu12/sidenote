@@ -324,7 +324,7 @@ what it is about works:
 3. **Screen**: the capture as its card says it, the screen the server receives (**Show the screen it receives**),
    **Monitor**, **Follow the changing screen** and **Skip windows**. With no capture program connected it says that
    comes first, with the way back to the first step, and **Show the screen it receives** waits for one. On a Mac the
-   capture program needs **Screen Recording**.
+   step says what macOS has not allowed yet.
 4. **Sound**, which is optional: what is heard as it comes, with **Solve spoken problems** and **Speech language**.
 5. **Try it**: **Open the sample problem** opens a question in a new tab. With that tab on the screen, the step
    follows the answer it gets and offers **See the answer**.
@@ -2107,6 +2107,8 @@ and the tray menu speaks Korean with `SIDENOTE_LANG=ko`. The agent is **Agent** 
 | GPU 비우기 | Free GPU | **Local model**, the **GPU** section |
 | GPU에 올리기 | Load to GPU | **Local model**, the **GPU** section |
 | 조용히 보는 중 | Watching quietly | **Screen capture** |
+| 허용 안 됨 | Not allowed | **Screen capture** and **Sound capture**, while macOS keeps the screen from the capture program |
+| 아직 캡처할 수 없음 | Nothing can be captured yet | the band over the answers, for the same |
 | 창 건너뜀 | Skipped window | **Screen capture**; the tray menu's state line |
 | 창 못 건너뜀 | Windows not skipped | **Screen capture** |
 | 맨 앞 창만 | Front window only | **Screen capture** |

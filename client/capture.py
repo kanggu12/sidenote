@@ -202,6 +202,16 @@ KO = {
         "화면이 잠겼거나 UAC 창 또는 화면 보호기가 떠 있습니다 (데스크톱 {desk}). Windows는 어떤 프로그램도 이 화면을 캡처하지 못하게 하며, 돌아오면 캡처를 이어 갑니다",
     "could not capture the screen ({error}); retrying every 2 s": "화면을 캡처하지 못했습니다 ({error}). 2초마다 다시 시도합니다",
     "capturing loopback: {device}": "루프백 캡처: {device}",
+    "macOS does not let this program read the screen yet: allow it under Screen Recording in System Settings. It goes on by itself then":
+        "macOS가 아직 화면을 읽게 해 주지 않습니다: 시스템 설정의 화면 기록에서 허용하세요. 허용하면 저절로 이어집니다",
+    "macOS lets this program read the screen now": "이제 macOS가 화면을 읽게 해 줍니다",
+    "The screen is locked or asleep, or another account is in front: no screen is taken until it is back":
+        "화면이 잠겼거나 꺼졌거나 다른 계정이 앞에 있습니다: 돌아올 때까지 화면을 찍지 않습니다",
+    "The screen is back: capturing it again": "화면이 돌아왔습니다: 다시 캡처합니다",
+    "Screen Recording is not allowed, so nothing was sent (--once)": "화면 기록이 허용되지 않아 보낸 것이 없습니다 (--once)",
+    "The screen is locked or asleep, so nothing was sent (--once)": "화면이 잠겼거나 꺼져 있어 보낸 것이 없습니다 (--once)",
+    "Screen Recording not allowed": "화면 기록 허용 안 됨",
+    "Allow Screen Recording…": "화면 기록 허용…",
     "the default speaker changed; switching to it": "기본 스피커가 바뀌어 그쪽으로 옮깁니다",
     "could not record from the sound device ({error}); retrying every 3 s": "소리 장치에서 녹음하지 못했습니다 ({error}). 3초마다 다시 시도합니다",
     "no loopback input on this Mac: install BlackHole (brew install blackhole-2ch), make a Multi-Output Device of the speakers "
@@ -768,6 +778,104 @@ def _front_mac() -> tuple | None:
     over the others; None when there is none (the desktop alone)."""
     shown = _windows_mac(limit=1)
     return (shown[0][0], shown[0][1]) if shown else None
+
+
+# ---------- macOS: whether this program may read the screen, and whether there is one to read ----------
+# Where macOS keeps the permission: System Settings > Privacy & Security > Screen & System Audio Recording (Screen Recording
+# on macOS 14)
+MAC_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+MAC_ASK_REFUSED, MAC_ASK_ALLOWED = 4.0, 60.0   # how often macOS is asked again, while it refuses and while it allows
+MAC_ASK = "import sys, Quartz; sys.exit(0 if Quartz.CGPreflightScreenCaptureAccess() else 3)"
+
+
+class ScreenRecording:
+    """macOS lets a program read the screen, and the sound the Mac plays, only once Screen Recording is allowed for it.
+    Without that a grab does not fail: it holds the wallpaper and the menu bar and not one window, which went to the server
+    as the screen, with the panel saying it was received.
+
+    refused() is asked before each grab. The cheap sign comes first: the window list gives the titles of other programs'
+    windows only to a program that is allowed. With none to read, macOS is asked, now and then and by a new process of this
+    program: what macOS answers a process it answers for as long as that process lives, so one started before the person
+    allowed it hears no for good, while its grabs hold the windows from that moment on (measured on macOS 15 and 26)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()   # the screen's loop and the sound's both ask
+        self.no, self.again, self.prompted = False, 0.0, False
+        self.told = False              # what the server and the log were told last (may_not_record)
+
+    def _titles(self) -> bool | None:
+        """Whether other programs' windows come with their titles: None when there is no such window to tell by."""
+        import Quartz
+        listed = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID) or ()
+        others = [w for w in listed if w.get(Quartz.kCGWindowLayer, 0) == 0 and w.get(Quartz.kCGWindowOwnerPID) != os.getpid()]
+        return any(w.get(Quartz.kCGWindowName) is not None for w in others) if others else None
+
+    def _asked(self) -> bool | None:
+        """What macOS says to a new process of this program, which is this program to it; None when it could not be asked."""
+        import subprocess
+        try:
+            code = subprocess.run([sys.executable, "-c", MAC_ASK], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=10).returncode
+        except (OSError, subprocess.SubprocessError):
+            code = None
+        return {0: True, 3: False}.get(code)
+
+    def refused(self) -> bool:
+        if sys.platform != "darwin":
+            return False
+        with self.lock:
+            try:
+                titles = self._titles()
+                if titles:
+                    self.no = False
+                    return False
+                now = time.monotonic()
+                if now < self.again:
+                    return self.no
+                import Quartz
+                # the desktop alone on the screen and a yes from the start: no new process to ask
+                said = (titles is None and Quartz.CGPreflightScreenCaptureAccess()) or self._asked()
+                # one that could not be asked is no yes, as which the wallpaper went out: what was known stays, and windows
+                # with no titles say no by themselves
+                self.no = not said if said is not None else self.no or titles is False
+                self.again = now + (MAC_ASK_REFUSED if self.no else MAC_ASK_ALLOWED)
+                if self.no and not self.prompted:
+                    self.prompted = True
+                    Quartz.CGRequestScreenCaptureAccess()   # macOS's own question, once, and this program on its list
+            except Exception:                               # a macOS that answers none of this: the grab itself is tried
+                self.no = False
+            return self.no
+
+
+RECORDING = ScreenRecording()
+
+
+def may_not_record(sender) -> bool:
+    """Whether macOS keeps the screen from this program, said to the server (caps screen_denied) and in the log as it
+    changes."""
+    no = RECORDING.refused()
+    if no != RECORDING.told:                 # the screen's loop and the sound's both come here: said once
+        RECORDING.told = no
+        print("[screen] " + (t("macOS does not let this program read the screen yet: allow it under Screen Recording in System Settings. "
+                               "It goes on by itself then") if no else t("macOS lets this program read the screen now")))
+        sender.set_caps(screen_denied=no)
+    return no
+
+
+def screen_away() -> bool:
+    """macOS: the screen is locked or asleep, or another account's desktop is in front. A grab then holds the lock screen's
+    wallpaper or black, where Windows lets no program grab at all."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        import Quartz
+        session = Quartz.CGSessionCopyCurrentDictionary()
+        if session is not None and (session.get("CGSSessionScreenIsLocked") or not session.get("kCGSSessionOnConsoleKey", True)):
+            return True
+        return bool(Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()))
+    except Exception:
+        return False
 
 
 class _X11Front:
@@ -1840,6 +1948,7 @@ def screen_loop(sender: Sender, stop: threading.Event, args) -> None:
 
     said_down = False     # "waiting for the server" is said once, not on every poll
     hidden_said = False   # the panel being on screen is said once, not on every frame
+    away = False          # the screen locked, asleep or another account's (macOS): said as it starts and ends
     front = None          # the windows on the desktop (FrontWindow), opened at the first look that has words to skip
     said_why = ""         # why the windows cannot be read here, said once for each reason
     told_limit = ""       # what the server was last told of that (caps, skip_limit)
@@ -1988,6 +2097,22 @@ def screen_loop(sender: Sender, stop: threading.Event, args) -> None:
                     if sender.epoch != my_epoch:
                         start_over()  # reconnected: re-send the current screen
                         my_epoch = sender.epoch
+                    # macOS: nothing to grab while it does not let this program see the windows, nor while the screen is
+                    # locked, asleep or another account's. What the change detection last saw stays, as for a skip below
+                    refused = may_not_record(sender)
+                    gone = not refused and screen_away()
+                    if gone != away:
+                        away = gone
+                        print("[screen] " + (t("The screen is locked or asleep, or another account is in front: no screen is taken until it is back")
+                                             if gone else t("The screen is back: capturing it again")))
+                    if refused or gone:
+                        if args.once:
+                            print("[screen] " + (t("Screen Recording is not allowed, so nothing was sent (--once)") if refused
+                                                 else t("The screen is locked or asleep, so nothing was sent (--once)")))
+                            stop.set()
+                            break
+                        stop.wait(1.0)
+                        continue
                     # Skip windows: while a window the panel's words name is in front or shows on this monitor, the screen is
                     # neither grabbed nor sent. The change detection keeps what it last saw, so coming back to the same
                     # problem is not a new screen. Only that a skip started and ended is said, never which window.
@@ -3359,6 +3484,14 @@ def start_tray(sender, stop: threading.Event, args):
         15 s are no fault to say in red"""
         return os.environ.get("SIDENOTE_SUPERVISED") == "1" and not sender.told.is_set()
 
+    def refused(_item=None) -> bool:
+        """macOS does not let this program read the screen (may_not_record)"""
+        return bool(getattr(sender, "caps", {}).get("screen_denied"))
+
+    def open_settings(_icon=None, _item=None):
+        import subprocess
+        subprocess.Popen(["/usr/bin/open", MAC_SETTINGS])
+
     def state_text(_item=None):
         if not sender.connected:
             if starting():
@@ -3366,6 +3499,8 @@ def start_tray(sender, stop: threading.Event, args):
             # started by the desktop app, which starts the server itself: there is no ./sidenote to run
             return (t("Not connected") if os.environ.get("SIDENOTE_SUPERVISED") == "1" or not BY_LAUNCHER["yes"]
                     else t("Not connected (./sidenote up)"))
+        if refused():
+            return t("Screen Recording not allowed")
         if skipped():                   # said as the panel's capture card says it, without naming the window
             return t("Skipped window")
         on = taking()
@@ -3397,6 +3532,7 @@ def start_tray(sender, stop: threading.Event, args):
     menu = pystray.Menu(
         marked(pystray.MenuItem(t("Open the panel"), open_panel, default=not no_menu), "open"),
         marked(pystray.MenuItem(state_text, None, enabled=False), tone=state_tone),
+        *([pystray.MenuItem(t("Allow Screen Recording…"), open_settings, visible=refused)] if sys.platform == "darwin" else []),
         pystray.Menu.SEPARATOR,
         # Only while the server is there to keep them: flipped with nobody connected, the switch would be undone
         # by the server's own switches the moment this program connects again.
@@ -3458,7 +3594,7 @@ def start_tray(sender, stop: threading.Event, args):
         shown = None
         while not stop.is_set():
             # the switches' checks, and the state line: what is taken (a sound device that failed or came back too) and a skip
-            now = (sender.connected, bool(sender.wants.get("screen")), bool(sender.wants.get("audio")), tuple(taking()), skipped())
+            now = (sender.connected, bool(sender.wants.get("screen")), bool(sender.wants.get("audio")), tuple(taking()), skipped(), refused())
             if now != shown:
                 shown = now
                 try:

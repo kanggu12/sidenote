@@ -123,6 +123,9 @@ check("...one connected a moment ago is waiting for its first", by_id(M.checks(f
 skipping = by_id(M.checks(facts(capture={"frame_age": None, "connected_for": 600.0, "skipping": True})))["screen"]
 check("a window of Skip windows on screen, so no screen comes: waiting, said, no fault", skipping["state"] == "idle"
       and skipping["said"] == "A window of Skip windows is on screen", skipping)
+denied = by_id(M.checks(facts(capture={"frame_age": None, "connected_for": 600.0, "screen_denied": True})))["screen"]
+check("a Mac that has not allowed the screen: a fault, with where it is allowed", denied["state"] == "bad"
+      and denied["said"] == "Screen Recording not allowed" and "Privacy & Security" in denied["fix"], denied)
 check("the screen switched off is no fault", by_id(M.checks(facts(capture={"screen_on": False})))["screen"]["state"] == "off")
 sp = by_id(M.checks(facts(speech={"enabled": False})))
 check("speech off on the server: off, with the variable that turns it on", sp["speech"]["state"] == "off" and "SIDENOTE_AUDIO=1" in sp["speech"]["fix"], sp["speech"])

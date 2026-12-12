@@ -117,7 +117,10 @@ def checks(f: dict) -> list[dict]:
     elif cap.get("clients"):
         age, up = cap.get("frame_age"), cap.get("connected_for")
         none_since = age is None or (up is not None and age > up)    # no screen since this program connected
-        if cap.get("skipping"):
+        if cap.get("screen_denied"):   # macOS keeps the screen from the program until the person allows it
+            out.append(_check("screen", t("Screen capture"), BAD, t("Screen Recording not allowed"),
+                              t("Allow it in System Settings, Privacy & Security")))
+        elif cap.get("skipping"):
             out.append(_check("screen", t("Screen capture"), IDLE, t("A window of Skip windows is on screen")))
         elif none_since and (up is None or up > FRAME_STALE_SEC):   # Monitor is among Capture connection's settings
             out.append(_check("screen", t("Screen capture"), WARN, t("No screen since it connected"),
