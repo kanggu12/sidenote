@@ -406,13 +406,20 @@ try:
     delegate = NSApp.delegate
     check("on macOS the tray answers the app being opened again: its delegate is AppKit's, and kept by the icon",
           delegate is not None and getattr(mac, "sidenote_reopen", None) is delegate)
-    check("...with the method's types spelled out (BOOL, the app, BOOL)", signatures == [b"Z@:@Z"], str(signatures))
+    check("...with the methods' types spelled out (BOOL, the app, BOOL; NSUInteger, the app)", signatures == [b"Z@:@Z", b"Q@:@"], str(signatures))
     handled = delegate.applicationShouldHandleReopen_hasVisibleWindows_(ns_app, False)
     deadline = time.time() + 3
     while not opened and time.time() < deadline:
         time.sleep(0.02)
     check("...by opening the panel, as the menu's Open the panel does", opened == ["http://127.0.0.1:18778/"]
           and handled is False, f"{opened}, returned {handled!r}")
+    # a quit of the system's ends the process where it stands: what has to come before is done in its question
+    left, leave_last = [], cap.leave_last
+    cap.leave_last = lambda: left.append(stop_mac.is_set())
+    answer = delegate.applicationShouldTerminate_(ns_app)
+    cap.leave_last = leave_last
+    check("...a quit of the system's stops the capture and waits for the app to close down before it lets the process end", left == [True] and answer == 1,
+          f"{left}, returned {answer!r}")
 finally:
     cap.server_up, webbrowser.open = server_up, browser_open
     for name in stand_ins:

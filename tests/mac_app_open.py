@@ -11,6 +11,7 @@ and a port of its own, and a browser that writes down each address it is given.
     that it cannot be told from another;
   - on CI only: an https request finds its certificates with none of the files of the Python the app was built with;
   - opened again while it runs, the app starts no second copy, and the panel is opened again;
+  - quit and opened again at once, as macOS's Quit & Reopen does, it runs again;
   - a quit sent the way the system sends one (as at log out) ends the app and all it started.
 
     python tests/mac_app_open.py dist/Sidenote.app
@@ -211,12 +212,24 @@ def main(argv):
             check("...and no second copy starts", sorted(pid for pid, _ in running(app)) == first,
                   f"{first} then {running(app)}")
 
+            print("[quit and opened again at once]")
+            quit_it = ["osascript", "-e", f'tell application id "{BUNDLE_ID}" to quit']
+            subprocess.run(quit_it, capture_output=True, timeout=60)
+            # macOS opens it again as soon as the process with its icon is gone (System Settings' Quit & Reopen does)
+            here = ["osascript", "-e", f'application id "{BUNDLE_ID}" is running']
+            wait_for(lambda: subprocess.run(here, capture_output=True, text=True, timeout=60).stdout.strip() == "false", 30)
+            left = running(app)
+            reopened = subprocess.run(["open", *[a for k, v in env.items() for a in ("--env", f"{k}={v}")], str(app)], capture_output=True, text=True, timeout=60)
+            up = lambda: text(logs / "app.log").count("the server is up")   # noqa: E731
+            check("it runs again, with a server and a capture program of its own", wait_for(lambda: up() >= 2 and capture().get("clients"), 120),
+                  f"macOS said {reopened.returncode} {reopened.stderr!r}, with these still there: {left}\n{text(logs / 'app.log')[-1500:]}")
+            time.sleep(3)
+
             print("[quit as the system quits it]")
             ready = "speech model ready" in text(logs / "server.log")
             print(f"  the speech model is {'loaded' if ready else 'still downloading or loading'} as the quit comes")
             asked = time.monotonic()
-            done = subprocess.run(["osascript", "-e", f'tell application id "{BUNDLE_ID}" to quit'],
-                                  capture_output=True, text=True, timeout=60)
+            done = subprocess.run(quit_it, capture_output=True, text=True, timeout=60)
             ended = wait_for(lambda: not running(app), 60)
             took = time.monotonic() - asked
             print(f"  everything it started ended {took:.1f} s after the quit")

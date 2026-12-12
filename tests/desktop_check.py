@@ -185,7 +185,7 @@ class Fake:
     def __init__(self, name, codes):
         self.name, self.codes, self.started = name, list(codes), []
         self.log = mock.Mock(path=Path("/nonexistent"))
-        self.ended = None
+        self.ended, self.leaving = None, False
 
     def exited(self):
         if self.ended is None and self.codes:
@@ -214,6 +214,10 @@ with mock.patch.object(app.time, "sleep", lambda s: None), mock.patch.object(app
     server = Fake("server", [None, None, None])
     crash = Fake("capture", [None, 3, None, 3, None, 3, None, 3])
     check("so is a capture program that keeps failing", app.watch(server, crash, None, log) == 1)
+    server, last = Fake("server", [None] * 9), Fake("capture", [None] * 9)
+    last.leaving = True
+    check("on a Mac a capture program that says it was quit ends the watch while it still runs",
+          app.watch(server, last, None, log) == 0 and last.ended is None and not last.started, (last.ended, last.started))
 
 print("[the capture program's side of it]")
 sys.path.insert(0, str(ROOT / "client"))
@@ -232,6 +236,67 @@ for platform, environ, runs in (("win32", {}, True), ("linux", {"DISPLAY": ":0"}
 with mock.patch.object(sys, "platform", "darwin"):
     check("on macOS the app says where Screen Recording is allowed and that it covers the sound too",
           all(w in app.capture_supported()[1] for w in ("Screen Recording", "the sound this Mac plays")), app.capture_supported())
+
+print("[the order the app ends in on a Mac: the process macOS counts as the app last]")
+if sys.platform == "win32":
+    print("  skipped: it runs on Linux and macOS here")
+else:
+    with tempfile.TemporaryDirectory() as d:
+        said = Path(d) / "said"
+        # a program of the capture's kind that is quit at once, and the app over it, whose close-down takes a second
+        (Path(d) / "child.py").write_text(
+            "import os, sys, time\nsys.platform = 'darwin'\nimport capture\ntime.sleep(0.5)\ncapture.leave_last()\n"
+            f"open({str(said)!r}, 'a').write('icon gone ' + str(os.getppid() != int(os.environ['SIDENOTE_APP_PARENT'])) + chr(10))\n")
+        (Path(d) / "app.py").write_text(
+            "import os, sys, time\nfrom pathlib import Path\nfrom unittest import mock\nfrom desktop import app\nsys.platform = 'darwin'\napp._PRCTL = None\n"
+            f"cap = app.Child('capture', [sys.executable, {str(Path(d) / 'child.py')!r}], {{**os.environ, 'SIDENOTE_SUPERVISED': '1'}}, mock.Mock())\n"
+            "app.told_of_a_quit(cap)\ncap.start()\nserver = mock.Mock(exited=lambda: None)\n"
+            f"code = app.watch(server, cap, None, app.CappedLog(Path({str(Path(d) / 'app.log')!r})))\ntime.sleep(1)\n"
+            f"open({str(said)!r}, 'a').write(f'app ends {{code}} ' + str(cap.exited()) + chr(10))\n")
+        done = subprocess.run([sys.executable, str(Path(d) / "app.py")], cwd=str(ROOT), capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "client")])})
+        app.wait_for(lambda: said.is_file() and "icon" in said.read_text(), timeout=10, every=0.05)
+        lines = said.read_text().splitlines() if said.is_file() else []
+        check("quit from its icon, the app closes down first and the icon's process ends after it",
+              lines == ["app ends 0 None", "icon gone True"], (lines, done.stderr[-400:]))
+
+# The whole of run() over stand-ins for its children: what each is started with, and what the end does with each
+class Started:
+    def __init__(self, name, cmd, env, log, asked_code=None):
+        self.name, self.cmd, self.env, self.log, self.leaving, self.up = name, cmd, env, log, False, False
+        kids[name] = self
+
+    def start(self, *more):
+        self.up = True
+
+    def exited(self):
+        return None
+
+    def stop(self, timeout=10, ask=None):
+        ends.append(self.name)
+
+
+def leaves(child) -> None:
+    child.leaving = True
+
+
+def stopped(*_):
+    raise KeyboardInterrupt
+
+
+for what, told, watched, asked in (("quit from its icon as the app starts", leaves, None, []), ("the app stopped from outside", lambda c: None, stopped, ["quit"])):
+    kids, ends = {}, []
+    with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"SIDENOTE_DATA_DIR": d, "SIDENOTE_ANALYZER": "local", "OLLAMA_HOST": "192.0.2.7"}), \
+            mock.patch.multiple(app, Child=Started, told_of_a_quit=told, watch=watched or app.watch, _stop_on_signals=lambda: None, _more_files=lambda: None, port_free=lambda p: True,
+                                ollama_needed=lambda e: True, ollama_binary=lambda p: "/opt/ollama", capture_supported=lambda: (True, ""),
+                                health=lambda p, timeout=1.5: {"instance": app.instance_of(Path(d))} if "server" in kids and kids["server"].up else None,
+                                ask_capture_to_quit=lambda p: (ends.append("quit"), leaves(kids["capture"])), ask_server_to_stop=lambda p, t: True):
+        code = app.run(app.argparse.Namespace(port=8777, no_browser=True, no_capture=False))
+        for kid in kids.values():
+            kid.log.close()              # Windows removes no file that is open
+    check(f"{what}: the capture program, which ends last on a Mac, is {'asked to quit' if asked else 'not asked again'} and never ended by force",
+          code == 0 and ends == [*asked, "server", "ollama"], (code, ends))
+check("...and Ollama is started where the server looks for it", "OLLAMA_HOST" not in kids["ollama"].env and kids["ollama"].env["OLLAMA_NOPRUNE"] == "1")
 
 print("[the PATH of an app opened from the Finder or a desktop's menu]")
 with tempfile.TemporaryDirectory() as d:

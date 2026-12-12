@@ -2013,6 +2013,13 @@ for the app:
 So the first process stays without AppKit. `tests/mac_app_open.py` opens the built app on the runner as the Finder
 does, opens it again and quits it as macOS does at log out.
 
+The two also have to end in an order. LaunchServices starts an app again only once the process it started first is gone as
+well, and until then it drops the open with no error: the capture program ended first and the first process a second later,
+once the server had closed down, and the app opened in that second, as **Quit & Reopen** in System Settings opens it, did not
+start. So on macOS the capture program says that it was quit (SIGUSR1) and ends after the first process has (`leave_last`).
+A quit of the system's ends a process inside AppKit, before the program's own end is reached, so there it is done in
+AppKit's question whether the app may end (`applicationShouldTerminate:`).
+
 ### <a id="note-113"></a>113. The app's server ends as soon as its close-down is done
 
 uvicorn.run closes its loop with asyncio.run, which first waits for every job still running on the loop's threads, and

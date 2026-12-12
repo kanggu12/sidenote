@@ -511,6 +511,7 @@ class Child:
         self.starts: list[float] = []
         # The exit code with which the child asks to be started again (the capture program's CAPTURE_RESTART), if any
         self.asked_code = asked_code
+        self.leaving = False     # macOS: it was quit, and ends once this program has (told_of_a_quit)
 
     def start(self, *extra: str) -> None:
         """Starts it, with `extra` after its command. A start after an end the child asked for (asked_code: the
@@ -884,9 +885,15 @@ def run(args) -> int:
                              "SIDENOTE_CAPTURE_RUN": secrets.token_hex(8)},
                             CappedLog(logs / "capture.log"),
                             asked_code=CAPTURE_RESTART)   # its own restarts (tray Restart) are not failures
+            told_of_a_quit(capture)
             capture.start()
-        if not wait_for(lambda: health(port) is not None or server.exited() is not None, timeout=180) \
-                or health(port) is None:
+        quit_early = lambda: capture is not None and (capture.leaving or capture.exited() == 0)
+        ready = lambda: health(port) is not None or server.exited() is not None or quit_early()
+        wait_for(ready, timeout=180)
+        if quit_early():                 # from its icon, before the server was up: no panel to open, and nothing to wait for
+            say("the capture program was quit; stopping", log)
+            return 0
+        if health(port) is None:
             tell(t("Start Sidenote again; if it happens again, open an issue with the logs."), log,
                  title=t("The Sidenote server did not start"), detail=tail(server.log.path))
             return 1
@@ -899,9 +906,9 @@ def run(args) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        if capture is not None and capture.exited() is None:
+        if capture is not None and capture.exited() is None and not capture.leaving:
             ask_capture_to_quit(port)
-            if not wait_for(lambda: capture.exited() is not None, timeout=5):
+            if not wait_for(lambda: capture.leaving or capture.exited() is not None, timeout=5):
                 capture.stop()
         server.stop(ask=lambda: ask_server_to_stop(port, token))
         if ollama is not None:
@@ -913,7 +920,11 @@ def run(args) -> int:
 def watch(server: Child, capture: Child | None, ollama: Child | None, log: CappedLog) -> int:
     """Start again what stops, until the capture program is quit (or this program is stopped)."""
     while True:
-        time.sleep(1)
+        for _ in range(5):               # a second, less where the capture program says it was quit
+            time.sleep(0.2)
+            if capture is not None and capture.leaving:
+                say("the capture program was quit; stopping", log)
+                return 0
         for child in (server, ollama):
             if child is None or child.exited() is None:
                 continue
@@ -949,6 +960,22 @@ def watch(server: Child, capture: Child | None, ollama: Child | None, log: Cappe
                if code == CAPTURE_TAKEN_OVER else f"stopped (exit {code})")
         say(f"the capture program {why}; starting it again", log)
         capture.start("--resumed")   # (one it asked for is not counted toward giving up: Child.start, asked_code)
+
+
+def told_of_a_quit(capture: Child) -> None:
+    """On macOS the capture program is the process the system counts as the app (its menu bar icon), and this one, which
+    LaunchServices started, outlives it by the server's close-down. Opened again in that second, as Quit & Reopen in System
+    Settings does, the app was not started: the system still had this process for it. So there the capture program says it
+    was quit (SIGUSR1; client/capture.py, leave_last), and ends once this program is gone."""
+    if sys.platform != "darwin":
+        return
+
+    def told(*_) -> None:
+        capture.leaving = True
+    try:
+        signal.signal(signal.SIGUSR1, told)
+    except ValueError:                   # not on the main thread (a test): the capture program ends first, as elsewhere
+        pass
 
 
 def ask_capture_to_quit(port: int) -> None:

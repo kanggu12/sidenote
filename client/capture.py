@@ -3805,22 +3805,23 @@ def dark_menus() -> None:
 
 # macOS: the class that answers Sidenote.app being opened again (answer_reopen), and what it calls. The class is made
 # once, as AppKit refuses a second class of the same name; one tray per process sets what it calls.
-_REOPEN = {"class": None, "answer": None}
+_REOPEN = {"class": None, "answer": None, "leave": None}
 
 
-def answer_reopen(answer):
+def answer_reopen(answer, leave):
     """macOS: Sidenote.app opened again while it runs starts no second copy. The system asks the copy that runs to
     reopen instead, and it asks this program, the one with the AppKit loop and the menu bar icon: the app's first
     process runs no AppKit loop, so to the system this one is the app, for a quit as well (measured on macOS 15). The
-    answer is `answer()`, the panel, as a second start gives on Windows and Linux. Returns the delegate for the
-    caller to keep, as AppKit holds it weakly; None where there is no AppKit."""
+    answer is `answer()`, the panel, as a second start gives on Windows and Linux. Its quit (the Dock's, a log out, Quit &
+    Reopen in System Settings) ends this process where it stands, with none of main()'s end run: `leave()` is called first.
+    Returns the delegate for the caller to keep, as AppKit holds it weakly; None where there is no AppKit."""
     try:
         import AppKit
         import Foundation
         import objc
     except Exception:
         return None
-    _REOPEN["answer"] = answer
+    _REOPEN["answer"], _REOPEN["leave"] = answer, leave
     if _REOPEN["class"] is None:
         class SidenoteReopen(Foundation.NSObject):
             # BOOL (NSApplication *, BOOL), spelled out: a BOOL taken for an object would be read as an address
@@ -3830,6 +3831,11 @@ def answer_reopen(answer):
                 # off AppKit's thread: the look at the server waits on it, and the menu would wait with it
                 threading.Thread(target=_REOPEN["answer"], name="reopen", daemon=True).start()
                 return False   # nothing left for AppKit to do: it has no window of its own to bring back
+
+            @objc.typedSelector(b"Q@:@")     # NSUInteger (NSApplication *)
+            def applicationShouldTerminate_(self, _app):
+                _REOPEN["leave"]()
+                return 1       # NSTerminateNow
         _REOPEN["class"] = SidenoteReopen
     delegate = _REOPEN["class"].alloc().init()
     AppKit.NSApplication.sharedApplication().setDelegate_(delegate)
@@ -4040,7 +4046,7 @@ def start_tray(sender, stop: threading.Event, args):
         icon.sidenote_main = run_icon
         mac_menu_image(icon)
         # the app opened again while it runs, by a double-click in the Finder say: the panel, as from the menu
-        icon.sidenote_reopen = answer_reopen(lambda: open_panel(icon))
+        icon.sidenote_reopen = answer_reopen(lambda: open_panel(icon), lambda: (stop.set(), leave_last()))
     else:
         thread = threading.Thread(target=run_icon, daemon=True)
         thread.start()
@@ -4304,6 +4310,24 @@ class OneCapture:
             self.fd = None
 
 
+def leave_last(wait: float = 20.0) -> None:
+    """Under the desktop app on macOS: says that this program was quit, and waits for the app to close down before it ends
+    itself. macOS counts this process, whose icon it is, as the app, and starts it again only once the one it started first
+    (desktop/app.py, told_of_a_quit) is gone too: opened again in between, as Quit & Reopen in System Settings does, the app
+    was not started at all. Past `wait` seconds it ends all the same."""
+    try:
+        parent = int(os.environ.get("SIDENOTE_APP_PARENT") or 0)
+    except ValueError:
+        parent = 0
+    if sys.platform != "darwin" or os.environ.get("SIDENOTE_SUPERVISED") != "1" or not parent or os.getppid() != parent:
+        return
+    import signal
+    os.kill(parent, signal.SIGUSR1)
+    end = time.monotonic() + wait
+    while os.getppid() == parent and time.monotonic() < end:
+        time.sleep(0.02)
+
+
 def hold_main_thread(icon, wait_until_done, stop: threading.Event) -> None:
     """macOS: the tray icon's loop on this thread, the main one, as AppKit needs, and the waiting beside it; returns once
     both are done. The end is handed to the loop through AppKit's own queue: pystray's stop() does nothing until the
@@ -4517,6 +4541,8 @@ def main() -> None:
     # os._exit, not a plain return: a tray library that could not start leaves a thread of its own
     # waiting on something that will never come, and the interpreter would wait for it for ever.
     sys.stdout.flush()
+    if not getattr(sender, "taken_over", False):
+        leave_last()
     os._exit(CAPTURE_TAKEN_OVER if getattr(sender, "taken_over", False) else 0)
 
 

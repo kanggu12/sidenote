@@ -157,8 +157,12 @@ gets a token for the cluster's API. It needs helm and PyYAML; the CI's chart job
 `tests/mac_app_open.py` opens a built `Sidenote.app` through LaunchServices, as a double-click in the Finder does,
 with a data folder and a port of its own and a stand-in browser that writes down each address it is given. It checks
 what only macOS itself can show: the server, the capture program and its menu bar icon come up and the panel is
-opened; opening the app again while it runs starts no second copy and opens the panel again; and a quit sent as the
-system sends one at log out ends the app and all it started, with the server's own close-down run. On CI it also puts a
+opened; opening the app again while it runs starts no second copy and opens the panel again; a quit sent as the
+system sends one at log out ends the app and all it started, with the server's own close-down run; and the app opened
+again right after that starts. On CI, where a permission can be written into macOS's own list, it also checks that no screen
+goes out before Screen Recording is allowed, that the screen and the sound come after it with nothing restarted, that a
+private Chrome window stops the screen once Accessibility is allowed, and that `https` works with no certificate file on
+the Mac. There it also puts a
 stand-in for Claude Code's CLI in a folder that only the login shell's start-up files add to `PATH` (a line in
 `~/.zprofile` and `~/.bash_profile`, taken out again at the end) and checks that the app finds it there. It needs a Mac
 with no Sidenote running; the desktop workflow's macOS job runs it on the app it has just built.
