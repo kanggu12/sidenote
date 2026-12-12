@@ -1818,9 +1818,12 @@ cmd_capture_here() {
     nohup ${cmd[@]+"${cmd[@]}"} --log "$LOG_PATH/capture.log" ${opts[@]+"${opts[@]}"} ${ends[@]+"${ends[@]}"} \
       >/dev/null 2>&1 </dev/null &
   fi
-  local n=0
+  # Up to 10 s for it to connect, which it does first thing. One that was there and is gone ended as it started (a package
+  # that does not load, an option it refuses): counted as started the moment it was seen, that went unsaid
+  local n=0 seen=0
   while [ "$n" -lt 20 ]; do
-    capture_started "$base" && break
+    [ "$(clients)" -gt "$base" ] && break
+    if [ "$(capture_running)" != 0 ]; then seen=1; elif [ "$seen" = 1 ]; then break; fi
     n=$((n + 1)); sleep 0.5
   done
   capture_started "$base" || { if [ ${#ends[@]} -gt 0 ]; then stop_what_started; fi; bad "$(L "The capture program did not start. See what stops it with ./sidenote capture --console." "캡처 프로그램이 시작되지 않았습니다. ./sidenote capture --console로 원인을 확인하세요.")"; return 1; }

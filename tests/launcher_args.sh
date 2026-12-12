@@ -340,7 +340,13 @@ if [ "${1:-}" = -m ] && [ "${2:-}" = pip ]; then
   echo "pip 24.0"; exit 0
 fi
 for a in "$@"; do                                 # the capture program itself: started, as pgrep then counts it
-  if [ "$a" = client/capture.py ]; then [ -f "$FAKE/state/never-starts" ] && exit 1; touch "$FAKE/state/linux-capture"; exit 0; fi
+  if [ "$a" = client/capture.py ]; then
+    [ -f "$FAKE/state/never-starts" ] && exit 1
+    touch "$FAKE/state/linux-capture"
+    # state/dies-at-once: there for a moment, as a program whose packages do not load, and never connected
+    if [ -f "$FAKE/state/dies-at-once" ]; then sleep 1.2; rm -f "$FAKE/state/linux-capture"; exit 1; fi
+    exit 0
+  fi
 done
 echo tray                                         # the capture packages' question: all there
 STUB
@@ -2140,6 +2146,34 @@ if [ "$t_rc" != 0 ] && grep -qF "sidenote:local is not on this PC" <<<"$t_out" &
   ok "up leaves no temporary file behind, when it ends early as when it starts the server"
 else bad "up leaves no temporary file behind, when it ends early as when it starts the server" \
          "early: exit $t_rc, left: ${t_left:-nothing}, $(tail -1 <<<"$t_out") | started: exit $t2_rc, left: ${t2_left:-nothing}"; fi
+
+# 76. What a Mac has otherwise. The icon is in the menu bar; a python3 that only offers to install Apple's tools is no
+#     python3; the CPUs are Docker's own count, whatever an nproc from Homebrew says of the Mac; and a capture program
+#     that was there for a moment and never connected did not start.
+state; EXTRA_ENV="$mac" run capture; m_start="$(cat "$work/out")"
+state linux-capture; EXTRA_ENV="$mac" run capture; m_again="$(cat "$work/out")"
+state; EXTRA_ENV="$mac" run help; m_help="$(cat "$work/out")"
+state; EXTRA_ENV="$lnx" run help; l_help="$(cat "$work/out")"
+if grep -qF "(its icon is in the menu bar)" <<<"$m_start" && grep -qF "Quit it from the menu bar icon" <<<"$m_again" && grep -qF "Quit in the menu bar icon" <<<"$m_help" \
+   && ! grep -qF "tray icon" <<<"$m_start$m_again$m_help" && grep -qF "Quit in the tray icon" <<<"$l_help"; then
+  ok "on a Mac the capture program's icon is in the menu bar, by that name; elsewhere it is a tray icon"
+else bad "on a Mac the capture program's icon is in the menu bar, by that name; elsewhere it is a tray icon" \
+         "start: $(grep -F "capture started" <<<"$m_start") | again: $(tail -1 <<<"$m_again") | help: $(grep -F "To end it" <<<"$m_help")"; fi
+mkdir -p "$work/stubpy"
+printf '#!/usr/bin/env bash\necho "xcode-select: note: No developer tools were found, requesting install." >&2\nexit 1\n' > "$work/stubpy/python3"
+chmod +x "$work/stubpy/python3"
+state; EXTRA_ENV="WSL_DISTRO_NAME= SIDENOTE_LANG=en PATH=$work/stubpy:$work/macbin:$work/bin:/usr/bin:/bin" run status; p_mac="$(cat "$work/rc") $(cat "$work/out")"
+if [[ $p_mac == 1\ * ]] && grep -qF "xcode-select --install" <<<"$p_mac" && ! grep -qF "apt install" <<<"$p_mac"; then
+  ok "...a python3 that only offers to install Apple's tools is said to be none, with what to install on a Mac"
+else bad "...a python3 that only offers to install Apple's tools is said to be none, with what to install on a Mac" "$(tail -2 <<<"$p_mac")"; fi
+printf '#!/usr/bin/env bash\necho 12\n' > "$work/macbin/nproc"; chmod +x "$work/macbin/nproc"
+state; echo 4 > "$work/state/ncpu"; EXTRA_ENV="$mac" run up; m_cpus="$(cat "$work/state/compose-set" 2>/dev/null)"
+rm -f "$work/macbin/nproc"
+if [[ $m_cpus == "cpus 4 "* ]]; then ok "...the server is given the CPUs Docker has, not the Mac's own count"
+else bad "...the server is given the CPUs Docker has, not the Mac's own count" "${m_cpus:-up never came to compose}"; fi
+state dies-at-once; EXTRA_ENV="$lnx" run capture; d_rc="$(cat "$work/rc")"; d_out="$(cat "$work/out")"
+if [ "$d_rc" != 0 ] && grep -qF "The capture program did not start" <<<"$d_out"; then ok "a capture program that ends as it starts is not said to have started"
+else bad "a capture program that ends as it starts is not said to have started" "rc $d_rc: $(tail -2 <<<"$d_out" | tr '\n' '|')"; fi
 
 # 77. A model server of one's own (Ollama on a Mac, beside Docker): nothing points at a container or a command of this
 #     project's for it. up lets the panel fetch a model there (not offline, nor where .env says no) and takes away the
