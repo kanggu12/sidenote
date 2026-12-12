@@ -1721,6 +1721,11 @@ class Sender:
                 ws.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 if hasattr(socket, "SIO_KEEPALIVE_VALS"):   # Windows waits two hours by default: 30 s, then every 10 s
                     ws.sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 30000, 10000))
+                else:                                       # and so do Linux and macOS, whose name for the first is its own
+                    idle = getattr(socket, "TCP_KEEPIDLE", 0x10 if sys.platform == "darwin" else None)
+                    for option, seconds in ((idle, 30), (getattr(socket, "TCP_KEEPINTVL", None), 10)):
+                        if option is not None:
+                            ws.sock.setsockopt(socket.IPPROTO_TCP, option, seconds)
             except Exception:
                 pass
             try:
