@@ -76,6 +76,23 @@ OLLAMA_ENV = {
 }
 
 
+def ollama_env(env: dict) -> dict:
+    """What the Ollama this program starts runs with: env, and compose.yaml's settings where env says nothing of them. An
+    OLLAMA_HOST that would have it listen anywhere but where the server looks for it (127.0.0.1:11434) is left out: people
+    set one to have the `ollama` command reach another machine. One that listens there too (0.0.0.0) stays."""
+    env = {**env, **{k: env.get(k, v) for k, v in OLLAMA_ENV.items()}}
+    said = (env.get("OLLAMA_HOST") or "").strip()
+    try:
+        at = urllib.parse.urlsplit(said if "://" in said else "//" + said)
+        here = (at.hostname or "0.0.0.0") in ("127.0.0.1", "localhost", "0.0.0.0", "::") and at.port in (11434, None) \
+            and (at.port or "://" not in said)   # an address with http:// and no port is port 80 to Ollama
+    except ValueError:
+        here = False
+    if not here:
+        env.pop("OLLAMA_HOST", None)
+    return env
+
+
 def data_dir() -> Path:
     """Where the logs, the settings, the kept answers and the speech model go (SIDENOTE_DATA_DIR overrides it)."""
     if os.environ.get("SIDENOTE_DATA_DIR"):
@@ -846,7 +863,7 @@ def run(args) -> int:
             # program's own runs it and ends it once this program is gone
             command = [binary, "serve"] if _PRCTL is not None or sys.platform == "win32" \
                 else role_cmd("--guard", binary, "serve")
-            ollama = Child("ollama", command, {**env, **{k: env.get(k, v) for k, v in OLLAMA_ENV.items()}},
+            ollama = Child("ollama", command, ollama_env(env),
                            CappedLog(logs / "ollama.log"))
             ollama.start()
             say(f"started Ollama ({binary})", log)

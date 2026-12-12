@@ -410,6 +410,12 @@ check("not for the stand-in models", not app.ollama_needed({"SIDENOTE_ANALYZER":
 check("not for a model server somewhere else",
       not app.ollama_needed({"SIDENOTE_LOCAL_URL": "http://10.0.0.5:11434/v1"}))
 
+for said, kept in (("192.0.2.7", False), ("127.0.0.1:12345", False), ("http://gpu.lan:11434", False), ("http://0.0.0.0", False), ("a:b:c", False), ("[::1]:11434", False),
+                   ("0.0.0.0", True), ("127.0.0.1:11434", True), ("http://0.0.0.0:11434", True), (":11434", True), ("[::]:11434", True)):
+    got = app.ollama_env({"OLLAMA_HOST": said, "OLLAMA_KEEP_ALIVE": "1h"})
+    check(f"the Ollama it starts listens where the server looks for it: OLLAMA_HOST={said} {'stays' if kept else 'is left out'}",
+          got.get("OLLAMA_HOST") == (said if kept else None) and got["OLLAMA_KEEP_ALIVE"] == "1h" and got["OLLAMA_NOPRUNE"] == "1", got)
+
 print("[the whole start and stop, on a spare port with stand-in models]")
 if sys.platform == "win32":
     print("  skipped: the start and stop run on Linux and macOS here; CI starts the Windows app with --check")
