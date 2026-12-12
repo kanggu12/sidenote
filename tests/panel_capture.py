@@ -15,8 +15,10 @@ twice and saying under the app that it ends Sidenote; the settings the program c
 Follow the changing screen right after Monitor here, in the guide's Screen step and in Solver settings, dimmed with why where
 it has nowhere to move, the reason set apart from its help, and the screen card naming the monitor it followed to; the
 card's foot, its key named for what it opens; and the sheet at a phone's width: its commands broken at their spaces and
-before an address's slash, never inside a piece that fits its line, and the links over them tall enough to press. All of it
-made up.
+before an address's slash, never inside a piece that fits its line, and the links over them tall enough to press. A Mac's
+program: the permission macOS keeps from it said in the band and on both cards, its own sound by its name, private windows
+that cannot be told, the menu bar for the tray; and what a Mac's browser does otherwise (a clicked button with no focus, an
+input method's Escape, a download read late). All of it made up.
 """
 from __future__ import annotations
 
@@ -528,6 +530,145 @@ def group_narrow(br, s) -> None:
         p.close()
 
 
+MAC = {"host": "MacBook-Pro", "system": "macOS 26.7", "version": "0.8.0", "started": "app", "server": "ws://127.0.0.1:8777/ingest", "ends_server": False}
+ON_A_MAC = ("Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });"
+            " try { Object.defineProperty(navigator, 'userAgentData', { get: () => undefined }); } catch (e) {}")
+# A rail card's words as it shows them: its pill, its facts and the line under them
+CARD = """(name) => { const c = [...document.querySelectorAll('.rail .card')].find((x) => x.textContent.includes(name) && x.querySelector('.pill'));
+  return c ? { text: c.innerText.replace(/\\s+/g, ' '), states: [...c.querySelectorAll('.pill')].map((x) => x.dataset.state), links: [...c.querySelectorAll('a')].map((a) => a.getAttribute('href')) } : {}; }"""
+
+
+def group_mac(br, s) -> None:
+    if not T.group("a Mac's capture program, and a panel on a Mac"):
+        return
+
+    def mac(p, system="macOS 26.7", **caps):
+        now = p.js("() => Date.now() / 1000")
+        p.send({**h.CAPTURE, "caps": {**h.CAPTURE["caps"], **caps}, "now": now, "last_frame": None if caps.get("screen_denied") else now - 2, "last_audio": None,
+                "who": {**MAC, "system": system}, "since": now - 200})
+        p.wait(200)
+
+    p = Page(br, s, [row(1)], w=1440, h=900, settle=400)      # the panel on another system than the program's
+    p.send(support.settings_message())
+    server(p, "desktop")
+    mac(p, screen_denied=True, audio=False)
+    got = p.js("() => ({ band: document.getElementById('alerts').innerText, links: document.querySelectorAll('#alerts a').length })")
+    check("macOS keeps the screen from the program: the band says nothing can be captured, and what to allow",
+          "아직 캡처할 수 없음" in got["band"] and "화면 및 시스템 오디오 녹음" in got["band"], str(got))
+    check("...with no link to System Settings on a PC that has none", got["links"] == 0, str(got))
+    p.send({**h.CAPTURE, "caps": {**h.CAPTURE["caps"], "screen_denied": True, "audio": False}, "now": 0, "last_frame": None, "last_audio": None, "who": {**MAC, "started": "terminal"}, "since": 0})
+    p.wait(200)
+    check("...started by ./sidenote, the permission is the terminal's, as macOS lists it", "터미널의" in p.js("() => document.getElementById('alerts').innerText"))
+    cards = p.js("() => ({ screen: screenState(), sound: audioState() })")
+    check("...the screen's card and the sound's say it is not allowed, not that a device is wrong",
+          [cards[k]["pill"] for k in ("screen", "sound")] == ["허용 안 됨", "허용 안 됨"] and cards["screen"]["s"] == "bad" and "스피커" not in cards["sound"]["note"], str(cards))
+    mac(p, system="macOS 14.6", screen_denied=True)
+    check("...by the name the permission has on macOS 14", "화면 기록" in p.js("() => document.getElementById('alerts').innerText"))
+    mac(p, audio_device="System audio")
+    check("allowed, the band is gone and the sound is the system's own, in the panel's language",
+          "아직 캡처할 수 없음" not in p.js("() => document.getElementById('alerts').innerText") and "시스템 오디오" in str(p.js("() => audioState().facts")), str(p.js("() => audioState().facts")))
+    mac(p, audio=False)
+    check("a Mac that gives no sound: tried again by itself, with no device to look at", "다시 시도" in p.js("() => audioState().note") and "스피커" not in p.js("() => audioState().note"))
+    opened(p)
+    private = lambda: "손쉬운 사용" in p.js("() => document.getElementById('capture-body').innerText")   # noqa: E731
+    check("the browsers' private windows can be told: the words' row has nothing more to say", not private())
+    mac(p, skip_limit="private")
+    check("...they cannot until Accessibility is allowed: said under the words that ask for them", private())
+    check("...in Solver settings as well", p.js("() => { closeCapture(); return true; }") and p.js(
+        "() => { openSettings(); settingsSection = 'screen'; renderSettings(); return document.getElementById('settings-body').innerText.includes('손쉬운 사용'); }"))
+    p.js("() => closeSettings()")
+    opened(p)
+    check("the key that ends the app names the menu bar, where its icon is", "메뉴 막대" in (p.js("() => document.querySelector('[data-cap=quit]')?.title") or ""),
+          str(p.js("() => document.querySelector('[data-cap=quit]')?.title")))
+    check("no page errors", not p.errors, str(p.errors[:2]))
+    p.close()
+
+    p = Page(br, s, [row(1)], w=1440, h=900, settle=300)      # the panel in a Mac's browser
+    p.page.add_init_script(ON_A_MAC)
+    p.page.reload(wait_until="load")
+    p.wait(300)
+    p.open_messages()
+    p.send(support.settings_message())
+    server(p)
+    mac(p, screen_denied=True)
+    links = p.js("() => [...document.querySelectorAll('#alerts a')].map((a) => a.getAttribute('href'))")
+    check("on the Mac itself the band's words open the page of System Settings", links == ["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"], str(links))
+    program(p, clients=0)
+    opened(p)
+    text = p.js("() => document.getElementById('capture-body').innerText")
+    check("the ways to start one leave Windows' desktop shortcut out", "./sidenote capture" in str(sheet(p)["cmds"]) and "Windows" not in text, text[-300:])
+    p.send({"type": "status", "version": "0.15.0", "where": "container"})   # a release with a build for each system
+    p.wait(200)
+    p.js("() => { document.querySelector('#capture-body details.ways-more').open = true; }")
+    check("...and the Mac program's line says which Macs it is for", "macOS(Apple silicon)" in p.js("() => document.getElementById('capture-body').innerText"))
+    p.js("() => { closeCapture(); openKeys(); }")
+    tablet = p.js("""() => { Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 }); const was = onCapMac();
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 0 }); return [was, onCapMac()]; }""")
+    check("an iPad, which says it is a Mac, is not taken for one", tablet == [False, True], str(tablet))
+    check("the keyboard shortcuts name a Mac's keys", "Control, Option, Command" in p.js("() => document.getElementById('keys').innerText"))
+    p.js("() => closeKeys()")
+    # Safari gives a button no focus when it is clicked: a click sent by script does the same in any browser
+    p.js("() => { openSettings(); settingsSection = 'solve'; renderSettings(); document.activeElement.blur(); }")
+    got = p.js("""() => { const b = document.querySelector('#settings-body .combo-btn'); b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return { open: !!comboOpen, focused: document.activeElement === b }; }""")
+    check("a list opened by a click that gives its button no focus takes the keyboard all the same", got == {"open": True, "focused": True}, str(got))
+    p.page.keyboard.press("Escape")
+    p.wait(150)
+    check("...so Escape closes the list and not the sheet under it", p.js("() => !comboOpen && !document.getElementById('settings-overlay').hidden"))
+    esc = """(more) => { const at = document.activeElement.closest('#settings') ? document.activeElement : document.getElementById('settings');
+        at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more })); return document.getElementById('settings-overlay').hidden; }"""
+    check("an input method's Escape, which takes back the word being put together, closes nothing", p.js(esc, {"isComposing": True}) is False)
+    check("...and a plain one closes the sheet", p.js(esc, {}) is True)
+    # the same on a sheet the page itself closes, and in a box of words, whose Escape puts back what was there
+    p.js("() => openKeys()")
+    page_esc = """(more) => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more })); return document.getElementById('keys-overlay').hidden; }"""
+    check("...nor does it on a sheet that closes from anywhere on the page", p.js(page_esc, {"isComposing": True}) is False and p.js(page_esc, {}) is True)
+    words = p.js("""() => { openSettings(); settingsSection = 'screen'; renderSettings(); const b = document.querySelector('textarea[data-set=skip_windows]');
+        b.focus(); b.value = '은행'; const key = (more) => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more }));
+        key({ isComposing: true }); const kept = b.value; key({}); return { kept, back: b.value, open: !document.getElementById('settings-overlay').hidden }; }""")
+    check("...and in a box of words it leaves what is being typed", words["kept"] == "은행" and words["back"] != "은행", str(words))
+    p.js("() => closeSettings()")
+    # Safari asks before a site's first download, and reads the file only once the person has allowed it
+    gone = p.js("""async () => { const was = URL.revokeObjectURL; let n = 0; URL.revokeObjectURL = (u) => { n++; was.call(URL, u); };
+        saveFile('x', 'text/plain', 'x.txt'); await new Promise((r) => setTimeout(r, 1600)); URL.revokeObjectURL = was; return n; }""")
+    check("a saved file is kept until a browser that asks first has read it", gone == 0, str(gone))
+    check("no page errors", not p.errors, str(p.errors[:2]))
+    p.close()
+
+    p = Page(br, s, [row(1)], w=1440, h=900, settle=400)      # a model server of one's own beside the server
+    p.send(support.settings_message())
+    server(p)
+    at = {**h.ENGINES["local"], "ok": False, "loaded": None, "at": "host.docker.internal:11434", "pull": False}
+    # the last is an Ollama that answered before and is off now
+    for name, local in (("not there", {**at, "missing": True}), ("not answering", at), ("not answering any more", {**at, "pull": True})):
+        p.send({"type": "engines", "engines": {**h.ENGINES, "local": local}}, {"type": "status", "version": "0.8.0", "where": "container", "engines": {**h.ENGINES, "local": local}})
+        p.wait(200)
+        got = p.js("() => ({ card: localState().note, band: document.getElementById('alerts').innerText, welcome: renderWelcome() })")
+        welcome = got.pop("welcome")
+        check(f"...and the welcome's step says the same of a model {name}", "host.docker.internal:11434" in welcome and "ollama.com" not in welcome
+              and "./sidenote llm" not in welcome, welcome[-1500:])
+        check(f"a model {name} on a model server of one's own: its address, and no command of ./sidenote that cannot help",
+              "host.docker.internal:11434" in got["card"] and "host.docker.internal:11434" in got["band"]
+              and "./sidenote" not in got["card"] + got["band"] and "ollama.com" not in got["card"] + got["band"], str(got))
+    local = {**at, "pull": True, "missing": True, "want": ["sidenote-gemma4:e4b"], "want_gb": 6.6}
+    p.send({"type": "engines", "engines": {**h.ENGINES, "local": local}}, {"type": "status", "version": "0.8.0", "where": "container", "engines": {**h.ENGINES, "local": local}})
+    p.wait(200)
+    got = p.js("() => ({ card: localState().note, band: document.getElementById('alerts').innerHTML })")
+    # the app, set to a model its profiles do not know: the key would fetch nothing, and Ollama is there and answers
+    own = {**h.ENGINES["local"], "ok": False, "loaded": None, "missing": True, "pull": False, "model": "someone/own:7b", "want": ["someone/own:7b"]}
+    p.send({"type": "status", "text": "connected", "desktop": True, "engines": {**h.ENGINES, "local": own}})
+    p.wait(200)
+    app_says = p.js("() => ({ card: localState().note, band: document.getElementById('alerts').innerHTML, welcome: renderWelcome() })")
+    check("under the app a model with no download to offer: Ollama's own command for it, on the card and in the band",
+          all("ollama pull someone/own:7b" in app_says[k] and "ollama.com" not in app_says[k] and "./sidenote" not in app_says[k].replace("./sidenote login", "") for k in app_says), str(app_says))
+    p.send({"type": "status", "text": "connected", "desktop": False, "engines": {**h.ENGINES, "local": local}})
+    p.wait(200)
+    check("a missing model an Ollama of one's own can fetch: its Download, and no word of the GPU this server sees",
+          all('data-model="sidenote-gemma4:e4b"' in got[k] and "CPU" not in got[k] for k in got), str(got))
+    check("no page errors", not p.errors, str(p.errors[:2]))
+    p.close()
+
+
 def main():
     from playwright.sync_api import sync_playwright
     support.need_vendor(h.PANEL)
@@ -541,6 +682,7 @@ def main():
         group_foot(br, s)
         group_follow(br, s)
         group_narrow(br, s)
+        group_mac(br, s)
         br.close()
     return T.end()
 
