@@ -48,14 +48,19 @@ program keeps the GPU busy; leave it out if you do not want that.
 | 10 to 22 GB | `sidenote-gemma4:e4b` | `sidenote-gemma4:e2b` | 6.6 GB + 4.6 GB |
 | 8 GB | `sidenote-gemma4:e2b` | none | 4.6 GB |
 
+In the commands, `V` is the newest release, from the releases page, and the last line has the two models from the table:
+
 ```bash
 V=0.14.5                                     # the newest release, from the releases page
 git clone --depth 1 --branch "v$V" https://github.com/kanggu12/sidenote
 cd sidenote
-./sidenote up                               # builds the images, pulls Ollama's and downloads the speech model
-until docker logs sidenote 2>&1 | grep -q "speech model ready"; do sleep 10; done   # a few minutes, the first time
-./sidenote llm pull sidenote-gemma4:e4b sidenote-gemma4:e2b                       # the two from the table above
+./sidenote up
+until docker logs sidenote 2>&1 | grep -q "speech model ready"; do sleep 10; done
+./sidenote llm pull sidenote-gemma4:e4b sidenote-gemma4:e2b
 ```
+
+`up` builds the images, pulls Ollama's and downloads the speech models, which the line after it waits for: a few minutes,
+the first time.
 
 Every model pulled on this PC goes into the bundle, so pull only the ones you want. The speech models `large-v3-turbo`
 (the sentences) and `small` (the live words) come by default, 2.1 GB. To carry `medium` as well, choose it now in the
@@ -120,12 +125,15 @@ HF_HUB_OFFLINE=1
 SIDENOTE_WHEELS=$(cd .. && pwd)/wheels
 SETTINGS
 ./sidenote up
-./sidenote setup-capture                    # the capture program, from the bundle's wheels
+./sidenote setup-capture
 ./sidenote capture
 ```
 
-Compose says the two volumes were not created by it, which does no harm. `./sidenote open` opens the panel, and
-`./sidenote status` shows the local model.
+Compose says the two volumes were not created by it, which does no harm. `setup-capture` installs the capture program's
+packages from the bundle's wheels. `./sidenote open` opens the panel, and `./sidenote status` shows the local model.
+
+On a Mac take [the app](#the-app-with-no-docker) instead: Docker there has no GPU for the models, and the bundle's wheels are Linux's and
+Windows'.
 
 | Line in `.env` | What it does |
 |:---|:---|
@@ -192,8 +200,8 @@ Started this way, macOS asks for Screen Recording for Terminal, which started it
 
 ## Kubernetes
 
-Push the bundle's images to a registry inside the network, under the names the chart asks for and the release's number as
-their tag:
+Push the bundle's images to a registry inside the network, under the names the chart asks for and the number of the
+release the bundle was made from as their tag:
 
 ```bash
 V=0.14.5                                     # the release the bundle was made from
@@ -233,8 +241,10 @@ helm install sidenote sidenote-server-$V-helm-chart.tgz --namespace sidenote --c
 kubectl -n sidenote exec -i deploy/sidenote-llm -- tar xf - --no-same-owner -C /root/.ollama < models.tar
 kubectl -n sidenote exec -i deploy/sidenote-speech -- tar xf - --no-same-owner -C /data/hf < speech.tar
 kubectl -n sidenote rollout restart deploy/sidenote-server
-kubectl -n sidenote port-forward svc/sidenote-server 8777:8777    # the panel, at http://127.0.0.1:8777
+kubectl -n sidenote port-forward svc/sidenote-server 8777:8777
 ```
+
+The panel is then at `http://127.0.0.1:8777`.
 
 `--no-same-owner` makes the unpacked files the pod's own: the pods run as root with most of root's capabilities dropped,
 and that root cannot read files that kept the owner they had on the other PC. Helm's notes after the install offer a model
@@ -264,13 +274,10 @@ busy, or take a stuck model off the GPU with such a server: those go through Oll
 Start vLLM with the model's reasoning and tool parsers and the picture budget Sidenote gives Ollama, and llama.cpp's
 server with the same budget. For Gemma 4:
 
-```bash
-# vLLM
---reasoning-parser gemma4 --enable-auto-tool-choice --tool-call-parser gemma4
---mm-processor-kwargs '{"max_soft_tokens": 1120}'
-# llama.cpp's server
---image-max-tokens 1120
-```
+| Server | Options |
+|:---|:---|
+| vLLM | `--reasoning-parser gemma4 --enable-auto-tool-choice --tool-call-parser gemma4 --mm-processor-kwargs '{"max_soft_tokens": 1120}'` |
+| llama.cpp's server | `--image-max-tokens 1120` |
 
 Without the reasoning parser a pass that thinks comes back empty, without tool calling Sidenote leaves the web search out,
 and at vLLM's own budget of 280 tokens a picture's small text is read worse. With Gemma 4 E4B on the project's known-answer

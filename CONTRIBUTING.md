@@ -98,8 +98,10 @@ Node.js, gcc and g++.
 git clone https://github.com/kanggu12/sidenote.git && cd sidenote
 python3 -m venv .venv
 .venv/bin/pip install -r server/requirements.txt -r server/requirements-audio.txt -c docker/constraints.txt websocket-client
-python3 docker/fetch_vendor.py docker/vendor.json panel/vendor     # the panel's libraries, checked against their checksums
+python3 docker/fetch_vendor.py docker/vendor.json panel/vendor
 ```
+
+The last line fetches the panel's libraries and checks them against their checksums.
 
 Start the server with stand-in models on port 8800, and send it a made-up problem from a second terminal:
 
@@ -139,11 +141,11 @@ OpenAI-compatible `/v1/chat/completions` API with images, which LM Studio, llama
 
 ## Run the tests
 
-`./sidenote qa` runs the suites CI runs, with `.venv` for the server suites and `.venv-panel` for the panel suites:
+`./sidenote qa` runs the suites CI runs, with `.venv` for the server suites and `.venv-panel` for the panel suites.
+`tests/run.sh --list` says what a run would start. The server and capture suites alone:
 
 ```bash
-./sidenote qa server         # the server and capture suites
-tests/run.sh --list          # what a run would start
+./sidenote qa server
 ```
 
 The panel suites drive Chromium through Playwright, in a virtual environment of their own:
@@ -152,7 +154,7 @@ The panel suites drive Chromium through Playwright, in a virtual environment of 
 python3 -m venv .venv-panel
 .venv-panel/bin/pip install -r tests/requirements-panel.txt
 .venv-panel/bin/python -m playwright install chromium
-./sidenote qa panel          # the panel suites; ./sidenote qa runs both groups
+./sidenote qa panel
 ```
 
 `./sidenote qa` is `tests/run.sh` with `PY=.venv/bin/python` and `PW=.venv-panel/bin/python`; set either to use

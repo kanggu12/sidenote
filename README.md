@@ -88,14 +88,11 @@ It reads every screen first on your GPU (NVIDIA, AMD or Apple silicon), with no 
 again, and choose **Download** on the panel's **Local model** card. With Docker, `./sidenote llm pull` instead
 ([on a Mac](docs/README.md#with-docker), Ollama for Mac).
 
-```
-# Windows (PowerShell)
-winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements
-# macOS, with Homebrew
-brew install ollama
-# Linux
-curl -fsSL https://ollama.com/install.sh | sh
-```
+| System | Install Ollama |
+|:---|:---|
+| Windows (PowerShell) | `winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements` |
+| macOS, with [Homebrew](https://brew.sh) | `brew install ollama` |
+| Linux | `curl -fsSL https://ollama.com/install.sh \| sh` |
 
 ### The cloud agent (optional)
 

@@ -225,25 +225,28 @@ in at a limit** off.
 ### With Docker
 
 ```bash
-./sidenote install         # the server, the capture packages, the desktop shortcut on Windows, a check, what is left to do
-./sidenote llm pull        # optional: the local model for this GPU and its smaller one (a few GB to tens of GB)
+./sidenote install
+./sidenote llm pull
 ```
 
-`install` runs the steps in the order they need and skips the ones already done, so it is safe to run again after a
-change. It does not download the models by itself, since they take a few to tens of gigabytes; it points at
-`llm pull` instead (`./sidenote install --with-models` does both). Until a model is there, a signed-in agent solves
-everything.
+`install` sets up the server, the capture packages and the desktop shortcut on Windows, checks them, and says what is
+left to do. It runs the steps in the order they need and skips the ones already done, so it is safe to run again after a
+change. `llm pull` is optional and downloads the local model for this GPU and its smaller one, a few to tens of
+gigabytes, which is why `install` leaves it out (`./sidenote install --with-models` does both). Until a model is there, a
+signed-in agent solves everything. On a Mac, see [Docker on a Mac](#docker-on-a-mac) first.
 
 The GPU is found by itself: `./sidenote` adds `docker/compose.nvidia.yaml`, `docker/compose.amd.yaml` or
 `docker/compose.cpu.yaml` to `compose.yaml`, and `./sidenote doctor` says which (`COMPOSE_FILE` in `.env` picks one by
 hand). The steps of `install`, by hand:
 
-```bash
-./sidenote up              # build the server image and start it (a few minutes the first time)
-./sidenote setup-capture   # install the capture packages: into Windows Python, or .venv-capture on Linux and macOS
-./sidenote shortcut        # a desktop shortcut that starts the server and the capture program (Windows)
-./sidenote doctor          # check the setup
-```
+| Command | What it does |
+|:---|:---|
+| `./sidenote up` | Builds the server image and starts it (a few minutes the first time) |
+| `./sidenote setup-capture` | Installs the capture packages: into Windows Python, or `.venv-capture` on Linux and macOS |
+| `./sidenote shortcut` | Makes a desktop shortcut that starts the server and the capture program (Windows) |
+| `./sidenote doctor` | Checks the setup |
+
+#### Docker on a Mac
 
 On a Mac, the first capture asks for **Screen Recording** for your terminal: allow it, then run `./sidenote
 capture-stop` and `./sidenote capture --up`, as the program started without it goes on without it. Docker on a Mac has no GPU, so the local model runs in Ollama on the Mac, which the server asks. In the
@@ -362,11 +365,11 @@ the speech models, about 2.1 GB. The local models it downloaded stay in Ollama, 
 `ollama rm gemma4:26b sidenote-gemma4:26b` (the size it took) removes them. The capture program alone: delete its folder,
 or, for the wheel, the virtual environment it was installed into (`~/.sidenote-capture`).
 
-```bash
-./sidenote up        # start the server; when it is running, rebuild only what changed and show the status
-./sidenote capture   # start screen and sound capture (windowless, with a tray icon; the command returns at once)
-./sidenote open      # open the panel in the browser
-```
+| Command | What it does |
+|:---|:---|
+| `./sidenote up` | Starts the server; when it is running, rebuilds only what changed and shows the status |
+| `./sidenote capture` | Starts screen and sound capture (windowless, with a tray icon, or one in the menu bar on a Mac; the command returns at once) |
+| `./sidenote open` | Opens the panel in the browser |
 
 When the server is in use, `./sidenote up` and `./sidenote restart` wait until it is idle before restarting it; `--now`
 restarts at once.
@@ -1885,12 +1888,12 @@ check and a tally. [tests/README.md](../tests/README.md) says what every suite c
 which checks are skipped where the measurement data is missing. [QA.md](QA.md) follows a finding from its check
 through CI to the deploy.
 
-```bash
-./sidenote qa              # every suite, with .venv and .venv-panel (tests/README.md sets them up)
-./sidenote qa server       # the server and capture suites
-./sidenote qa panel        # the panel suites
-tests/run.sh --list        # what a run would start, without running anything
-```
+| Command | What it runs |
+|:---|:---|
+| `./sidenote qa` | Every suite, with `.venv` and `.venv-panel` ([tests/README.md](../tests/README.md) sets them up) |
+| `./sidenote qa server` | The server and capture suites |
+| `./sidenote qa panel` | The panel suites |
+| `tests/run.sh --list` | Nothing: it lists what a run would start |
 
 Some of them:
 
@@ -1931,12 +1934,12 @@ llm:
     enabled: true                     # download the model during the install (what --timeout 2h is for)
 ```
 
-Then create the namespace and the agent's Secret, and install:
+Then create the namespace and the agent's Secret (here from Claude Code's login), and install:
 
 ```bash
 kubectl create namespace sidenote
 kubectl --namespace sidenote create secret generic sidenote-agent \
-  --from-file=.credentials.json="$HOME/.claude/.credentials.json"      # Claude Code's login
+  --from-file=.credentials.json="$HOME/.claude/.credentials.json"
 helm install sidenote oci://ghcr.io/kanggu12/charts/sidenote --namespace sidenote -f my-values.yaml --timeout 2h
 kubectl --namespace sidenote port-forward svc/sidenote-server 8777:8777
 ```

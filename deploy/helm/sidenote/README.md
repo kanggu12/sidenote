@@ -101,9 +101,13 @@ llm:
     enabled: true
 ```
 
+Create the namespace, then the agent's Secret in it ([next section](#agent-login)), then install:
+
 ```bash
 kubectl create namespace sidenote
-# create the agent's Secret here (next section)
+```
+
+```bash
 helm install sidenote oci://ghcr.io/kanggu12/charts/sidenote \
   --namespace sidenote -f my-values.yaml --timeout 2h
 ```
@@ -132,10 +136,10 @@ The chart mounts the Secret read-only at `/root/.claude`, where the CLI and the 
 **claude-code, with a long-lived token.** `claude setup-token` signs in once in a browser and prints a
 long-lived token, for machines with no browser of their own. The chart passes the Secret's `CLAUDE_CODE_OAUTH_TOKEN`
 key to the server as that environment variable, and `claude auth status` in the pod then reports the CLI as signed
-in:
+in. After `read`, paste the token and press Enter: it is not echoed, nor kept in the shell's history.
 
 ```bash
-read -rs CLAUDE_TOKEN    # paste the token, then Enter; it is not echoed or kept in the shell history
+read -rs CLAUDE_TOKEN
 kubectl --namespace sidenote create secret generic sidenote-agent \
   --from-literal=CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_TOKEN"
 unset CLAUDE_TOKEN
@@ -233,14 +237,12 @@ listen on TCP (`RUNNER_PORT`, 8000; `runner/runner.py` does this when `RUNNER_SO
   (96 MiB), and the 2 CPU and 1 GiB limits are compose's.
 
 **The isolation depends on a network plugin that enforces NetworkPolicy.** On a cluster without one, the
-runner can open connections anywhere and any pod can send it code. Check it once after installing; both commands
-should fail with a timeout:
+runner can open connections anywhere and any pod can send it code. Check it once after installing: out of the runner,
+then into it from a pod that is not the server. Both commands should fail with a timeout:
 
 ```bash
-# out of the runner: should time out
 kubectl --namespace sidenote exec deploy/sidenote-runner -- \
   python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)"
-# into the runner from a pod that is not the server: should time out
 kubectl --namespace sidenote run netcheck --rm -i --restart=Never --image=busybox:1.36 -- \
   wget -qO- -T 5 http://sidenote-runner:8000/health
 ```
@@ -341,11 +343,12 @@ come up, port-forward reaches the panel, the runner's NetworkPolicy holds both w
 namespace is kept out too), a run needs the runner's token,
 a request from the node is refused, the runner cleans up after a restart, the token survives an upgrade, and
 Codex's login lands in a writable home. It deletes the cluster at the end and leaves `~/.kube/config` alone; the
-chart-e2e workflow runs it in CI.
+chart-e2e workflow runs it in CI. It needs docker, k3d, helm and kubectl, and the images `./sidenote up` builds
+(`sidenote:local` and `sidenote-runner:local`):
 
 ```bash
-./sidenote up                 # builds sidenote:local and sidenote-runner:local
-tests/k3d_check.sh            # needs docker, k3d, helm and kubectl
+./sidenote up
+tests/k3d_check.sh
 ```
 
 ## Troubleshooting
