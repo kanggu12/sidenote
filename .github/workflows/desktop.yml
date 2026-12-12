@@ -19,6 +19,7 @@ on:
       - "tests/desktop_check.py"
       - "tests/start_output.py"
       - "tests/mac_app_open.py"
+      - "tests/mac_capture.py"
       - ".github/look/windows.py"
       - ".github/workflows/desktop.yml"
   pull_request:
@@ -33,6 +34,7 @@ on:
       - "tests/desktop_check.py"
       - "tests/start_output.py"
       - "tests/mac_app_open.py"
+      - "tests/mac_capture.py"
       - ".github/look/windows.py"
       - ".github/workflows/desktop.yml"
   workflow_call:       # release.yml builds the zips it attaches with this
@@ -95,6 +97,10 @@ jobs:
         run: |
           python -m server.hardware
           python -m server.hardware --json | python -c "import json,sys; g=json.load(sys.stdin)['best']; assert g and g['vendor'] == 'apple' and g['memory_gb'] > 0, g"
+      - name: The capture program on this Mac (the sound it plays with no driver, a display that changes)
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        run: python tests/mac_capture.py
       - name: Build, then start the build with --check
         run: python desktop/build.py
       - name: The Mac app opened as the Finder opens it, opened again while it runs, and quit as macOS quits it

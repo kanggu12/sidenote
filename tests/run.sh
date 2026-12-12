@@ -51,10 +51,10 @@ accounted() {
   local bad=0 f n
   for f in tests/*.py tests/*.sh; do
     n="$(basename "${f%.*}")"
-    # this script, the three that need Docker and real images, the one that needs helm, and the one that needs the
-    # built Mac app, each run by a CI job of its own
+    # this script, the three that need Docker and real images, the one that needs helm, and the two that need a Mac
+    # (one of them the built app), each run by a CI job of its own
     { [ "$n" = run ] || [ "$n" = k3d_check ] || [ "$n" = nonroot_check ] || [ "$n" = offline_check ] \
-      || [ "$n" = chart_check ] || [ "$n" = mac_app_open ]; } && continue
+      || [ "$n" = chart_check ] || [ "$n" = mac_app_open ] || [ "$n" = mac_capture ]; } && continue
     case " ${SERVER[*]} ${PANEL[*]} ${HELPERS[*]} " in
       *" $n "*) ;;
       *) echo "tests/run.sh: $f is in no list of suites" >&2; bad=1 ;;

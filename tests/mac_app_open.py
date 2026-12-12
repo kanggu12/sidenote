@@ -5,6 +5,11 @@ and a port of its own, and a browser that writes down each address it is given.
   - the server, the capture program and its menu bar icon come up, and the panel is opened once;
   - on CI only: the agent's CLI is found in a folder that only the login shell's start-up files put on PATH, as an
     installer's line in ~/.zprofile does (the files are put back afterwards);
+  - on CI only: until Screen Recording is allowed no screen and no sound is sent, and the server is told why; once it is,
+    both come with nothing restarted (the permission is written where macOS keeps it, which a runner lets a test do);
+  - on CI only: a private window of Chrome stops the screen once Accessibility is allowed, and until then the server is told
+    that it cannot be told from another;
+  - on CI only: an https request finds its certificates with none of the files of the Python the app was built with;
   - opened again while it runs, the app starts no second copy, and the panel is opened again;
   - a quit sent the way the system sends one (as at log out) ends the app and all it started.
 
@@ -87,6 +92,38 @@ def running(app):
             if mark in line and len(line.split(None, 1)) == 2]
 
 
+def allow(service):
+    """Screen Recording or Accessibility allowed for the app, as the switch in System Settings writes it (a runner has
+    system integrity protection off)."""
+    done = subprocess.run(["sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db",
+                           "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, "
+                           "indirect_object_identifier, flags, last_modified) VALUES "
+                           f"('{service}', '{BUNDLE_ID}', 0, 2, 3, 1, 'UNUSED', 0, strftime('%s', 'now'))"], capture_output=True, text=True)
+    # the switch says so to every program as well, which keeps its answer about Accessibility until it hears of a change
+    import Foundation
+    Foundation.NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_(
+        "com.apple.accessibility.api", None, None, True)
+    return done.returncode == 0, done.stderr
+
+
+def its_https(app):
+    """What an https request of the server's, asked by the built app, comes to, with the certificate file of the Python it
+    was built with out of the way: a person's Mac has none there."""
+    exe = str(app / "Contents" / "MacOS" / "Sidenote")
+    where = subprocess.run([exe, "-c", "import ssl; print(ssl.get_default_verify_paths().openssl_cafile)"],
+                           capture_output=True, text=True, timeout=60).stdout.strip()
+    hidden = where + ".hidden"
+    moved = bool(where) and os.path.lexists(where) and subprocess.run(["sudo", "mv", where, hidden]).returncode == 0
+    try:
+        # the repository's own page: any answer at all means the certificate was checked and held
+        got = subprocess.run([exe, "-c", "from server import updates; print('status', updates.fetch('https://github.com/robots.txt')[0])"],
+                             capture_output=True, text=True, timeout=60)
+        return got.stdout.strip(), got.stderr[-300:]
+    finally:
+        if moved:
+            subprocess.run(["sudo", "mv", hidden, where])
+
+
 def text(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
 
@@ -134,6 +171,35 @@ def main(argv):
                       signed.get("ok") is True and signed.get("method") == "stand-in", str(signed))
             else:
                 print("  skipped off CI: the agent's CLI on the login shell's PATH (it changes ~/.zprofile)")
+            capture = lambda: (health(port) or {}).get("capture") or {}   # noqa: E731
+            if on_ci:
+                print("[Screen Recording, before it is allowed and after]")
+                check("not allowed yet, the server is told so and gets no screen and no sound",
+                      wait_for(lambda: (capture().get("caps") or {}).get("screen_denied") is True, 60)
+                      and not capture().get("last_frame") and not capture().get("last_audio"), str(capture()))
+                allowed, why = allow("kTCCServiceScreenCapture")
+                check("...allowed while it runs, both come with nothing restarted", allowed
+                      and wait_for(lambda: capture().get("last_frame") and capture().get("last_audio"), 60)
+                      and (capture().get("caps") or {}).get("screen_denied") is False, f"{why} {capture()}")
+                check("...the sound from the system itself", (capture().get("caps") or {}).get("audio_device") == "System audio", str(capture().get("caps")))
+                chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+                if chrome.is_file():
+                    print("[a browser's private window, before Accessibility is allowed and after]")
+                    caps = lambda: capture().get("caps") or {}   # noqa: E731
+                    window = subprocess.Popen([str(chrome), f"--user-data-dir={Path(d) / 'chrome'}", "--no-first-run", "--no-default-browser-check",
+                                               "--incognito", f"http://127.0.0.1:{port}/health"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    try:
+                        check("it cannot be told yet, and the server is told that", wait_for(lambda: caps().get("skip_limit") == "private", 60), str(caps()))
+                        allowed, why = allow("kTCCServiceAccessibility")
+                        check("...allowed while the app runs, no screen is sent while it is open", allowed
+                              and wait_for(lambda: caps().get("skipping") is True and caps().get("skip_limit") == "", 60), f"{why} {caps()}")
+                    finally:
+                        window.terminate()
+                        window.wait(timeout=30)
+                    check("...and once it is closed the screen goes out again", wait_for(lambda: caps().get("skipping") is False, 60), str(caps()))
+                print("[https, with no certificate file of the build's Python]")
+                got, err = its_https(app)
+                check("a request of the server's has its certificate checked against the Mac's own", got.startswith("status "), f"{got} {err}")
             time.sleep(3)                    # the icon's loop running, to take what comes next
             first = sorted(pid for pid, _ in running(app))
 

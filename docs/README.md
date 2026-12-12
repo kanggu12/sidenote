@@ -105,9 +105,10 @@ CPU time. **Speech model** in the panel's settings picks `small` for a lighter P
 Windows, 76 MB on macOS and 217 MB on Linux; with Docker, the images take about 8.5 GB, Ollama's 5.6 GB of it.
 
 How fast the models are on a Mac, and how well they answer there, has not been measured yet. CI builds the Mac app on
-macOS 15 and runs it there: its server and its capture program, opened as the Finder opens it, opened again and quit as
-macOS quits it at log out. CI also runs the Docker setup's control script and capture program on macOS. Outside CI the
-app has not been used on a Mac yet.
+macOS 15 and runs it there: its server and its capture program, opened as the Finder opens it, before and after Screen
+Recording and Accessibility are allowed, opened again and quit as macOS quits it at log out. CI also reads a Mac's own
+sound and screen, with private windows of Chrome, Edge and Safari open, and runs the Docker setup's control script on
+macOS. Outside CI the app has not been used on a Mac yet.
 
 | GPU memory | Local model | Right, of 56 | Code passing, of 7 | Spoken, of 8 | Empty screen |
 |:---:|:---:|---:|---:|---:|---:|

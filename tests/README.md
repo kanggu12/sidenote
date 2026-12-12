@@ -167,6 +167,16 @@ with no Sidenote running; the desktop workflow's macOS job runs it on the app it
 python tests/mac_app_open.py dist/Sidenote.app
 ```
 
+`tests/mac_capture.py` runs the capture program's own parts on a Mac, from a checkout with `client/requirements.txt`
+installed: a tone the Mac plays is heard at its pitch with no driver, silence comes as silence, an input opened by its name
+records, a display that changes its size is noticed, and a private window of Chrome, Edge and Safari stops the screen where
+an ordinary one does not. It plays a sound, changes the display's resolution and back, and on CI opens those browsers. The
+program that runs it needs Screen Recording and Accessibility.
+
+```bash
+python tests/mac_capture.py
+```
+
 ## The measurement data
 
 It stays out of the repository for its size and for what it holds: screenshots of other people's sites, the answers
