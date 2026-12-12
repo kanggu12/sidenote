@@ -5231,7 +5231,7 @@ function saveFile(text, type, name) {
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
   document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);   // the download has its copy by then
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);   // Safari reads it only once the person has allowed the site's download
 }
 // The time in a file's name: 20261104-1042
 function fileStamp(d = new Date()) {
@@ -8147,7 +8147,7 @@ async function maintSaveBackup() {
       a.href = URL.createObjectURL(blob);
       a.download = name;
       document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);   // the download has its copy by then
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);   // Safari reads it only once the person has allowed the site's download
       maint.backup = { name, held: (r.headers.get("x-sidenote-held") || "").split(" ").filter(Boolean).join(", "),
                        left: Number(r.headers.get("x-sidenote-left-out") || 0) };
     }
