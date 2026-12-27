@@ -80,6 +80,7 @@ about a single problem happens in `pipeline.py`. The arrows are imports.
 | `sidenote` | the launcher: `install`, `up`, `capture`, `status`, `doctor`, ... | `cmd_help`, and the `case` at its end |
 | `desktop/` | the app for one PC without Docker: starts and watches the server, the capture program and Ollama; its build | `app.py`, `run()` |
 | `runner/` | the code runner and its sandbox image: runs code answers with no network | `runner.py`, its `LANGS` |
+| `scripts/` | the installers each release carries, for Windows (`install.ps1`) and for macOS and Linux (`install.sh`), and the script that writes the release into them | `install.sh` |
 | `docker/` | the server image, its entrypoint and pinned packages, the GPU files compose adds (`compose.<gpu>.yaml`), the panel's pinned libraries | `Dockerfile` |
 | `compose.yaml` | the Docker setup the launcher drives | its `services` |
 | `deploy/helm/sidenote/` | the Helm chart | its `README.md` |
