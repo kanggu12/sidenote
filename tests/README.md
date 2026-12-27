@@ -125,6 +125,27 @@ tests/offline_check.sh                                # sidenote:local and siden
 tests/offline_check.sh sidenote:ci sidenote-runner:ci
 ```
 
+## The installers
+
+`tests/installer_check.py` runs `scripts/install.sh` as `curl … | sh` runs it, with a stand-in curl that serves a
+made-up release, and `scripts/installers.sh` as the release step runs it. It checks that each copy installs its own
+release, that the app and its menu entry go where the guide says, that a download with another checksum, a damaged one
+or one without the app changes nothing, that a Sidenote that runs from the app's folder is asked to close down (and
+ended after 30 seconds when it does not) while one elsewhere is left alone, that the old app comes back when the
+script stops between its two moves, and the macOS part with stand-ins for `uname`, `ditto` and `open`. It moves and
+deletes folders and ends processes, so it refuses to run anywhere but a throwaway container or a CI runner. The CI's
+syntax job runs it; on this PC:
+
+```bash
+docker run --rm -v "$PWD:/src:ro" python:3.12-slim sh -c 'apt-get update -qq && apt-get install -qq -y unzip >/dev/null \
+  && mkdir /w && cp -r /src/scripts /src/tests /w/ && python3 /w/tests/installer_check.py'
+```
+
+After a release, `.github/workflows/installers.yml` runs each installer from the release on Ubuntu, a Mac with Apple
+silicon, an Intel Mac (which it refuses) and Windows in PowerShell 7 and 5.1, starts the app it installed and runs the
+line again over it. By hand, with **scripts** set to `this commit`, it runs this commit's installers for a published
+release before the next one is tagged.
+
 ## The Helm chart on a cluster
 
 `tests/k3d_check.sh` installs the chart on a throwaway k3d cluster with the images given (by default the ones

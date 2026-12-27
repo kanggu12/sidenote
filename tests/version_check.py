@@ -153,9 +153,10 @@ for md in sorted(ROOT.rglob("*.md")):
 check("no list item in the documents starts with a second marker", not doubled, doubled)
 # The release's files are named for it and for what they are (release.yml, desktop/build.py), and the README and the guides that
 # name one name this release's: the quick start downloads by name, and a name left at the last release is a dead link
-files = release[release.find("          files: |"):].split("\n")[1:5]
-check("the release attaches the desktop job's zips, the chart, the capture program as a wheel and the checksums, named for their part",
-      [f.strip() for f in files] == ["dist/app/sidenote-*.zip", "dist/sidenote-server-${{ steps.v.outputs.version }}-helm-chart.tgz",
+files = release[release.find("          files: |"):].split("\n")[1:6]
+check("the release attaches the desktop job's zips, the installers, the chart, the capture program as a wheel and the checksums, named for their part",
+      [f.strip() for f in files] == ["dist/app/sidenote-*.zip", "dist/installers/sidenote-server-*-installer.*",
+                                     "dist/sidenote-server-${{ steps.v.outputs.version }}-helm-chart.tgz",
                                      "dist/sidenote_capture-${{ steps.v.outputs.version }}-py3-none-any.whl",
                                      "dist/sidenote-${{ steps.v.outputs.version }}-sha256sums.txt"], files)
 check("...and the desktop job's zips are the server and the capture program alone, each for its system (sidenote-server-<version>-windows-x64.zip)",
@@ -179,6 +180,16 @@ quick = doc("README.md").split("## Quick start")[1].split("### ")[0]
 check("...and the quick start downloads the server of this release for each system, by its name",
       all(f"/releases/download/v{VERSION}/sidenote-server-{VERSION}-{what}.zip" in quick for what in ("windows-x64", "macos-arm64", "linux-x64"))
       and "/releases/latest/download/" not in quick, quick[:200])
+# the installers are named as the quick start runs them (scripts/installers.sh), and each copy installs the release it came with
+installers = doc("scripts", "installers.sh")
+check("...which scripts/installers.sh writes under those names, with the release written in",
+      all(f'"$out/sidenote-server-$version-{what}"' in installers
+          for what in ("linux-installer.sh", "macos-installer.sh", "windows-installer.ps1"))
+      and '\nrelease=""\n' in doc("scripts", "install.sh") and "\n  $release = ''\n" in doc("scripts", "install.ps1"))
+check("...and the release step writes them, sums them and attaches them",
+      'sh scripts/installers.sh "$GITHUB_REF_NAME" dist/installers' in release
+      and "(cd installers && sha256sum sidenote-server-*-installer.*)" in release
+      and release.count("dist/installers/sidenote-server-*-installer.*") == 2)
 # The capture program as a wheel (.github/capture_wheel.py, which the release step runs): its name as the wheel format
 # writes it, the package with what the program reads beside itself and its version, the packages it needs as the
 # program's own list says, its command, and installed by pip with nothing else (--no-deps, the needed packages being this

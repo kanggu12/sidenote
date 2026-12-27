@@ -1,0 +1,233 @@
+name: installers
+
+# The installers as people run them, from a published release: the README's line for each system, with nothing set but
+# SIDENOTE_INSTALL_ONLY (the app is started by the job itself, with stand-in models). Each checks that the app it put in
+# place is the release's own file, then starts it and runs the line again, as an update over a running app would: the
+# app that runs has to close down and the new one take its place. A release made by the release workflow starts no other
+# workflow, so that workflow calls this one once the release is out. By hand it checks any release from 0.15.0 on, with
+# the release's installers (from 0.16.0 on) or with this commit's scripts written for that release.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: release to install, v0.15.0 or later (default the latest)
+        required: false
+      scripts:
+        description: the installers to run
+        type: choice
+        options: [release, this commit]
+        default: release
+
+permissions:
+  contents: read
+
+env:
+  SIDENOTE_ANALYZER: mock          # once started: stand-in models, nothing reaches a model or the network
+  SIDENOTE_UPDATE_CHECK: "0"
+
+jobs:
+  unix:
+    name: ${{ matrix.system }}-installer.sh on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+          - os: macos-latest
+            system: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.scripts == 'this commit'
+      - name: The release, and the installer that installs it
+        id: release
+        env:
+          WANT: ${{ inputs.version }}
+          SCRIPTS: ${{ inputs.scripts }}
+          SYSTEM: ${{ matrix.system }}
+          GH_TOKEN: ${{ github.token }}
+        # a release typed without its v is the same tag; the files' names have the version without it, the address with it
+        run: |
+          v=${WANT:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
+          case "$v" in v*) ;; *) v=v$v ;; esac
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          if [ "$SCRIPTS" = "this commit" ]; then
+            sh scripts/installers.sh "$v" "$RUNNER_TEMP/installers"
+            echo "run=cat $RUNNER_TEMP/installers/sidenote-server-${v#v}-$SYSTEM-installer.sh" >>"$GITHUB_OUTPUT"
+          else
+            echo "run=curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$v/sidenote-server-${v#v}-$SYSTEM-installer.sh" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Install, as the README says
+        env:
+          SIDENOTE_INSTALL_ONLY: "1"
+        run: ${{ steps.release.outputs.run }} | sh
+      - name: The installed app is the release's own file
+        id: app
+        env:
+          V: ${{ steps.release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release && cd release
+          if [ "$RUNNER_OS" = Linux ]; then
+            gh release download "$V" --repo "$GITHUB_REPOSITORY" --pattern "sidenote-server-${V#v}-linux-x64.zip"
+            unzip -q "sidenote-server-${V#v}-linux-x64.zip"
+            app="$HOME/.local/lib/sidenote"
+            cmp Sidenote/Sidenote "$app/Sidenote"
+            grep -qx "Exec=\"$app/Sidenote\"" "$HOME/.local/share/applications/sidenote.desktop"
+            echo "program=$app/Sidenote" >>"$GITHUB_OUTPUT"
+          else
+            gh release download "$V" --repo "$GITHUB_REPOSITORY" --pattern "sidenote-server-${V#v}-macos-arm64.zip"
+            ditto -x -k "sidenote-server-${V#v}-macos-arm64.zip" .
+            app=/Applications/Sidenote.app; [ -d "$app" ] || app="$HOME/Applications/Sidenote.app"
+            cmp Sidenote.app/Contents/MacOS/Sidenote "$app/Contents/MacOS/Sidenote"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "${V#v}"
+            echo "program=$app" >>"$GITHUB_OUTPUT"
+          fi
+          echo "the app the installer put in place is the release's own file"
+      - name: Start it, and run the line again over it
+        env:
+          PROGRAM: ${{ steps.app.outputs.program }}
+          SIDENOTE_INSTALL_ONLY: "1"
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            nohup "$PROGRAM" --no-browser --no-capture >"$RUNNER_TEMP/app.log" 2>&1 &
+            folder=$(dirname "$PROGRAM")
+          else
+            # as the Finder opens it; the settings above go in the way the guide says (open --env)
+            open -n --env SIDENOTE_ANALYZER=mock --env SIDENOTE_UPDATE_CHECK=0 "$PROGRAM" --args --no-browser --no-capture
+            folder=$PROGRAM
+          fi
+          n=0
+          until curl -fsS http://127.0.0.1:8777/health >/dev/null 2>&1; do
+            n=$((n + 1)); [ "$n" -lt 180 ] || { echo "the app did not come up"; cat "$RUNNER_TEMP/app.log" 2>/dev/null; exit 1; }
+            sleep 1
+          done
+          echo "the app answers; its processes:"; pgrep -f "$folder/"
+          began=$(date +%s)
+          ${{ steps.release.outputs.run }} | sh 2>&1 | tee "$RUNNER_TEMP/again.log"
+          took=$(( $(date +%s) - began ))
+          grep -q "closing down the Sidenote that runs" "$RUNNER_TEMP/again.log"
+          if pgrep -f "$folder/"; then echo "a process of the old app still runs"; exit 1; fi
+          if curl -fsS --max-time 3 http://127.0.0.1:8777/health >/dev/null 2>&1; then echo "the old server still answers"; exit 1; fi
+          echo "the app that ran closed down, and the line installed the release again, in ${took}s"
+
+  # The Mac app is for Apple silicon: on an Intel Mac the installer says so and installs nothing
+  intel-mac:
+    name: macos-installer.sh on an Intel Mac
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.scripts == 'this commit'
+      - name: The release, and the installer that installs it
+        id: release
+        env:
+          WANT: ${{ inputs.version }}
+          SCRIPTS: ${{ inputs.scripts }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${WANT:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
+          case "$v" in v*) ;; *) v=v$v ;; esac
+          if [ "$SCRIPTS" = "this commit" ]; then
+            sh scripts/installers.sh "$v" "$RUNNER_TEMP/installers"
+            echo "run=cat $RUNNER_TEMP/installers/sidenote-server-${v#v}-macos-installer.sh" >>"$GITHUB_OUTPUT"
+          else
+            echo "run=curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$v/sidenote-server-${v#v}-macos-installer.sh" >>"$GITHUB_OUTPUT"
+          fi
+      - name: It refuses, and says what to use instead
+        env:
+          SIDENOTE_INSTALL_ONLY: "1"
+        run: |
+          if ${{ steps.release.outputs.run }} | sh >"$RUNNER_TEMP/out.log" 2>&1; then cat "$RUNNER_TEMP/out.log"; echo "it installed"; exit 1; fi
+          cat "$RUNNER_TEMP/out.log"
+          grep -q "built for Apple silicon" "$RUNNER_TEMP/out.log"
+          test ! -e /Applications/Sidenote.app && test ! -e "$HOME/Applications/Sidenote.app"
+
+  # In PowerShell 7 and in Windows PowerShell 5.1, which every Windows has. A step's shell cannot come from a matrix, so
+  # the line is run through the one the matrix names.
+  windows:
+    name: windows-installer.ps1 in ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PowerShell 7
+            shell: pwsh
+          - name: Windows PowerShell 5.1
+            shell: powershell
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.scripts == 'this commit'
+      - name: The release, and the installer that installs it
+        id: release
+        shell: bash
+        env:
+          WANT: ${{ inputs.version }}
+          SCRIPTS: ${{ inputs.scripts }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${WANT:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
+          case "$v" in v*) ;; *) v=v$v ;; esac
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          if [ "$SCRIPTS" = "this commit" ]; then
+            sh scripts/installers.sh "$v" installers
+            echo "run=Get-Content -Raw installers/sidenote-server-${v#v}-windows-installer.ps1 | iex" >>"$GITHUB_OUTPUT"
+          else
+            echo "run=irm https://github.com/$GITHUB_REPOSITORY/releases/download/$v/sidenote-server-${v#v}-windows-installer.ps1 | iex" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Install, as the README says
+        env:
+          SIDENOTE_INSTALL_ONLY: "1"
+          RUN: ${{ steps.release.outputs.run }}
+        run: ${{ matrix.shell }} -NoProfile -Command $env:RUN
+        shell: pwsh
+      - name: The installed app is the release's own file, in the Start menu
+        shell: pwsh
+        env:
+          V: ${{ steps.release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = "sidenote-server-$($env:V.Substring(1))-windows-x64.zip"
+          gh release download $env:V --repo $env:GITHUB_REPOSITORY --pattern $file --dir release
+          Expand-Archive (Join-Path release $file) -DestinationPath release
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Sidenote\Sidenote.exe'
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash release\Sidenote\Sidenote.exe).Hash) { 'not the release file'; exit 1 }
+          if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sidenote.lnk'))) { 'no Start menu entry'; exit 1 }
+          if (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Force -Filter '.sidenote-*') { 'something left beside it'; exit 1 }
+          'the app the installer put in place is the release''s own file, in the Start menu'
+      - name: Start it, and run the line again over it
+        shell: pwsh
+        env:
+          SIDENOTE_INSTALL_ONLY: "1"
+          RUN: ${{ steps.release.outputs.run }}
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Sidenote'
+          Start-Process -FilePath (Join-Path $dir 'Sidenote.exe') -ArgumentList '--no-browser'
+          $mine = { @(Get-Process -Name Sidenote -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$dir\") }) }
+          $until = (Get-Date).AddMinutes(3)
+          $health = $null
+          while (-not $health -and (Get-Date) -lt $until) {
+            try { $health = Invoke-RestMethod http://127.0.0.1:8777/health -TimeoutSec 3 } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $health) { 'the app did not come up'; Get-ChildItem "$env:LOCALAPPDATA\Sidenote\logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 30 }; exit 1 }
+          Start-Sleep -Seconds 10          # the capture program connects once the server answers
+          $health = Invoke-RestMethod http://127.0.0.1:8777/health
+          "the app answers, with $($health.capture.clients) capture program(s) connected and $((& $mine).Count) processes"
+          $began = Get-Date
+          $out = ${{ matrix.shell }} -NoProfile -Command $env:RUN 2>&1 | Out-String
+          $out
+          if ($LASTEXITCODE) { "the line failed ($LASTEXITCODE)"; exit 1 }
+          $took = [int]((Get-Date) - $began).TotalSeconds
+          if ($out -notmatch 'closing down the Sidenote that runs') { 'it did not close the app down'; exit 1 }
+          if ((& $mine).Count) { 'a process of the old app still runs'; & $mine | Format-Table Id, Path; exit 1 }
+          try { Invoke-RestMethod http://127.0.0.1:8777/health -TimeoutSec 3 | Out-Null; 'the old server still answers'; exit 1 } catch { }
+          "the app that ran closed down, and the line installed the release again, in ${took}s"

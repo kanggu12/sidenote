@@ -83,6 +83,12 @@ and `changelog_check.py` hold the files to one number on every push. With the nu
 writes the README's badges into `docs/assets/badges/`, the release's among them: a badge shields.io looked up as the
 page was shown came slower than GitHub's image proxy waits.
 
+Once the release is out, `release.yml` calls `installers.yml`: each installer runs from the release as the README gives
+it, on Ubuntu, a Mac with Apple silicon, an Intel Mac (which it must refuse) and Windows in PowerShell 7 and 5.1. Each
+checks that the app it put in place is the release's own file, starts it, and runs the line again over the running app,
+which has to close down and give way to the new one. Before a tag, the same workflow run by hand with **scripts** set to
+`this commit` tries this commit's installers on the latest release.
+
 ## What no check here can say
 
 Whether it looks right, and how it holds up in a real sitting on a real PC. Screens go to a person for the first, and
