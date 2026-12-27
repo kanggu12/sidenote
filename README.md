@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/kanggu12/sidenote/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kanggu12/sidenote/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/kanggu12/sidenote/releases"><img alt="Release v0.15.0" src="docs/assets/badges/release.svg"></a>
+  <a href="https://github.com/kanggu12/sidenote/releases"><img alt="Release v0.16.0" src="docs/assets/badges/release.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="docs/assets/badges/license.svg"></a>
   <img alt="Runs on Windows, Linux and macOS" src="docs/assets/badges/runs-on.svg">
   <img alt="GPU: NVIDIA, AMD, Apple silicon or none" src="docs/assets/badges/gpu.svg">
@@ -41,32 +41,27 @@ panel beside your work. It runs on your own PC, and the cloud agent sees only th
 
 ## Quick start
 
-Install Sidenote, then add what solves: the [local model](#the-local-model-optional) on your GPU, a
-[cloud agent](#the-cloud-agent-optional) you already use, or both. The panel opens in the browser with a setup guide
-for the rest.
-
-**Windows 10 or 11** (PowerShell)
+Paste the line for your system: it installs Sidenote and opens it, and the panel opens in the browser with a setup guide.
+Then add what solves: the [local model](#the-local-model-optional) on your GPU, a
+[cloud agent](#the-cloud-agent-optional) you already use, or both.
 
 ```powershell
-curl.exe -fL -o "$env:TEMP\Sidenote.zip" https://github.com/kanggu12/sidenote/releases/download/v0.15.0/sidenote-server-0.15.0-windows-x64.zip
-mkdir -Force "$env:LOCALAPPDATA\Programs" | Out-Null; tar -xf "$env:TEMP\Sidenote.zip" -C "$env:LOCALAPPDATA\Programs"
-& "$env:LOCALAPPDATA\Programs\Sidenote\Sidenote.exe"
+# Windows 10 or 11 (PowerShell)
+irm https://github.com/kanggu12/sidenote/releases/download/v0.16.0/sidenote-server-0.16.0-windows-installer.ps1 | iex
 ```
-
-**macOS 14 or newer** (Apple silicon). When macOS asks for **Screen Recording**, choose **Open System Settings** and turn
-Sidenote on: the screen and the sound both come with it.
 
 ```bash
-curl -fL -o /tmp/Sidenote.zip https://github.com/kanggu12/sidenote/releases/download/v0.15.0/sidenote-server-0.15.0-macos-arm64.zip
-ditto -x -k /tmp/Sidenote.zip /Applications && open /Applications/Sidenote.app
+# macOS 14 or newer (Apple silicon)
+curl -fsSL https://github.com/kanggu12/sidenote/releases/download/v0.16.0/sidenote-server-0.16.0-macos-installer.sh | sh
 ```
-
-**Linux** (x64, an X11 session)
 
 ```bash
-curl -fLO https://github.com/kanggu12/sidenote/releases/download/v0.15.0/sidenote-server-0.15.0-linux-x64.zip
-unzip -oq sidenote-server-0.15.0-linux-x64.zip && ./Sidenote/Sidenote
+# Linux (x64, an X11 session)
+curl -fsSL https://github.com/kanggu12/sidenote/releases/download/v0.16.0/sidenote-server-0.16.0-linux-installer.sh | sh
 ```
+
+On a Mac, when macOS asks for **Screen Recording**, choose **Open System Settings** and turn Sidenote on: the screen and
+the sound both come with it. The same line updates Sidenote later, closing down the one that runs first.
 
 **Docker** on Linux, WSL 2 or a Mac, with `git` and `python3`. It adds web search and a sandbox that runs code answers
 on the problem's examples.

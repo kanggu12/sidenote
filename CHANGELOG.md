@@ -6,7 +6,25 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-13
+## [0.16.0] - 2026-12-27
+
+One line installs Sidenote, and the same line updates it.
+
+### Added
+
+- **An installer for each system**, attached to each release: `irm …/sidenote-server-0.16.0-windows-installer.ps1 | iex`
+  in PowerShell, `curl -fsSL …/sidenote-server-0.16.0-macos-installer.sh | sh` on a Mac and `…-linux-installer.sh` on
+  Linux, as the README's quick start gives them. Each downloads its release's app, checks it against the release's
+  checksum, puts it in place for this user and starts it: in `%LOCALAPPDATA%\Programs\Sidenote` with a Start menu
+  entry, in `/Applications` (or `~/Applications`), or in `~/.local/lib/sidenote` with an entry in the desktop's
+  applications menu. `SIDENOTE_INSTALL_ONLY=1` installs it without starting it.
+- **Run again, it updates**: the Sidenote that runs from that place closes down first, as **Quit Sidenote** does, and the
+  new app takes its place. A download that fails or has another checksum changes nothing.
+
+### Changed
+
+- The README's quick start is the three installer lines, in place of the commands that unpacked each zip. The zips are
+  still attached, and the user guide still says how to install from them.
 
 A Mac's own release: its sound with no driver, its permissions said and kept, and private browser windows left out there too.
 
@@ -1307,7 +1325,8 @@ Code answers come in a language you choose when nothing names one, Python by def
 
 The first public release: the app for Windows and Linux, the Docker setup, the Helm chart and the capture program.
 
-[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/kanggu12/sidenote/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/kanggu12/sidenote/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/kanggu12/sidenote/compare/v0.14.5...v0.15.0
 [0.14.5]: https://github.com/kanggu12/sidenote/compare/v0.14.4...v0.14.5
 [0.14.4]: https://github.com/kanggu12/sidenote/compare/v0.14.3...v0.14.4

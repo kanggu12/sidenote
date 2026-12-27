@@ -177,9 +177,10 @@ capitals = sorted({(name, m) for name, text in named_docs.items()
                    for m in re.findall(rf"[\w.-]*(?i:sidenote)[-_][\w.-]*{re.escape(VERSION)}[\w.-]*", text) if m != m.lower()})
 check("...in lowercase, as the release names them", not capitals, capitals)
 quick = doc("README.md").split("## Quick start")[1].split("### ")[0]
-check("...and the quick start downloads the server of this release for each system, by its name",
-      all(f"/releases/download/v{VERSION}/sidenote-server-{VERSION}-{what}.zip" in quick for what in ("windows-x64", "macos-arm64", "linux-x64"))
-      and "/releases/latest/download/" not in quick, quick[:200])
+base = f"https://github.com/kanggu12/sidenote/releases/download/v{VERSION}/sidenote-server-{VERSION}"
+check("...and the quick start runs this release's installer for each system, by its name",
+      f"irm {base}-windows-installer.ps1 | iex" in quick and f"curl -fsSL {base}-macos-installer.sh | sh" in quick
+      and f"curl -fsSL {base}-linux-installer.sh | sh" in quick and "/releases/latest/download/" not in quick, quick[:300])
 # the installers are named as the quick start runs them (scripts/installers.sh), and each copy installs the release it came with
 installers = doc("scripts", "installers.sh")
 check("...which scripts/installers.sh writes under those names, with the release written in",

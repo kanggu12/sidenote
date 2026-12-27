@@ -148,9 +148,10 @@ Install Sidenote, start it once, and add what solves: the local model, the cloud
    runs, quit Sidenote and start it again. Opened from the Finder or a desktop's menu, the app asks your login shell for
    its `PATH`, so it finds a CLI the shell finds, and for the `SIDENOTE_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and proxy
    settings it exports (not a SOCKS proxy, which the CLIs cannot use).
-2. Install Sidenote with the commands in the README's [quick start](../README.md#quick-start), one block for each
-   system. The first start can take a minute. Then the panel opens in the browser, and an icon appears in the
-   notification area (on Windows 11 it may be hidden under the **^** by the clock), or in the menu bar on macOS.
+2. Install Sidenote with the line for your system in the README's [quick start](../README.md#quick-start). It
+   downloads the release's app, checks it against the release's checksum, puts it in place for this user and starts
+   it. The first start can take a minute. Then the panel opens in the browser, and an icon appears in the notification
+   area (on Windows 11 it may be hidden under the **^** by the clock), or in the menu bar on macOS.
 3. Optional, on your GPU: install Ollama with the line for your system in the quick start's
    [local model](../README.md#the-local-model-optional) part, then quit Sidenote and start it again: the app starts
    Ollama with Sidenote's settings when it starts. One that Ollama's installer started (on Windows and Linux) keeps its
@@ -171,10 +172,23 @@ Install Sidenote, start it once, and add what solves: the local model, the cloud
    works). It asks for the second when you choose **Allow Accessibility…** in Sidenote's menu bar icon. The sound is the
    Mac's own output, with no driver to install.
 
+Where the line puts it:
+
+| System | The app | Where to start it |
+|:---|:---|:---|
+| Windows | `%LOCALAPPDATA%\Programs\Sidenote` | **Sidenote** in the Start menu |
+| macOS | `/Applications/Sidenote.app`, or `~/Applications/Sidenote.app` when `/Applications` cannot take it | **Sidenote** in Applications or Spotlight |
+| Linux | `~/.local/lib/sidenote` | **Sidenote** in the desktop's applications menu, or `~/.local/lib/sidenote/Sidenote` |
+
+`SIDENOTE_INSTALL_ONLY=1` (`$env:SIDENOTE_INSTALL_ONLY = '1'` in PowerShell) installs it without starting it. Each
+release's installer installs that release; the one in the repository, `scripts/install.sh` or `scripts/install.ps1`,
+installs the latest. The Mac app is for Apple silicon and the Linux app for x64: on an Intel Mac or a Linux on ARM the
+installer says so and installs nothing, and the Docker setup below runs there.
+
 To install from a browser instead, download the app for your system from the
-[release](https://github.com/kanggu12/sidenote/releases/latest), `sidenote-server-0.15.0-windows-x64.zip`,
-`sidenote-server-0.15.0-macos-arm64.zip` (Apple silicon) or `sidenote-server-0.15.0-linux-x64.zip`: the server, with its
-panel and this PC's capture program. The release's `sidenote-capture-0.15.0-…` files are the capture program alone, for
+[release](https://github.com/kanggu12/sidenote/releases/latest), `sidenote-server-0.16.0-windows-x64.zip`,
+`sidenote-server-0.16.0-macos-arm64.zip` (Apple silicon) or `sidenote-server-0.16.0-linux-x64.zip`: the server, with its
+panel and this PC's capture program. The release's `sidenote-capture-0.16.0-…` files are the capture program alone, for
 another PC ([the capture program on its own](capture-client.md)). Then:
 
 - **Windows**: right-click the zip, choose **Extract All**, then open the `Sidenote` folder inside and run
@@ -183,15 +197,16 @@ another PC ([the capture program on its own](capture-client.md)). Then:
 - **macOS**: double-click the zip to unpack it, drag **Sidenote** into **Applications**, and open it from there. macOS
   stops an app from a browser's download that no publisher signed: in **System Settings**, **Privacy & Security**,
   choose **Open Anyway** at the bottom (on macOS 14, right-click the app, choose **Open**, then **Open** again). The
-  quick start's `curl` leaves the zip unmarked, so macOS does not ask there.
-- **Linux**: `unzip sidenote-server-0.15.0-linux-x64.zip && ./Sidenote/Sidenote`.
+  quick start's line leaves the app unmarked, so macOS does not ask there.
+- **Linux**: `unzip sidenote-server-0.16.0-linux-x64.zip && ./Sidenote/Sidenote`.
 
-To check a download: each release lists the SHA-256 of its files in `sidenote-0.15.0-sha256sums.txt` (in older
+The installer checks its download itself, and installs nothing when it differs. To check a download by hand: each
+release lists the SHA-256 of its files in `sidenote-0.16.0-sha256sums.txt` (in older
 releases `SHA256SUMS`, or `Sidenote-<version>-SHA256SUMS.txt`). Run `sha256sum -c --ignore-missing
-sidenote-0.15.0-sha256sums.txt` in the download folder; on macOS compare `shasum -a 256
-sidenote-server-0.15.0-macos-arm64.zip`, and in PowerShell `Get-FileHash sidenote-server-0.15.0-windows-x64.zip`, with
+sidenote-0.16.0-sha256sums.txt` in the download folder; on macOS compare `shasum -a 256
+sidenote-server-0.16.0-macos-arm64.zip`, and in PowerShell `Get-FileHash sidenote-server-0.16.0-windows-x64.zip`, with
 its line there. GitHub also records where each file was built (from 0.1.1 on):
-`gh attestation verify sidenote-server-0.15.0-windows-x64.zip --repo kanggu12/sidenote`.
+`gh attestation verify sidenote-server-0.16.0-windows-x64.zip --repo kanggu12/sidenote`.
 
 When it starts, the app starts Ollama if it is installed but not running, and while it runs it starts again any part it
 started that stops. **Quit Sidenote** in its icon's menu, in the tray or the menu bar, stops everything. Starting the
@@ -209,7 +224,8 @@ after `open -a Sidenote --args` on macOS (with Sidenote quit first), or after th
 On macOS a setting goes in the same way, `open -a Sidenote --env SIDENOTE_LANG=ko`, and Screen Recording is asked for
 Sidenote; the program inside the app started by its path counts as Terminal's, which macOS then asks about instead.
 
-On Linux, `./Sidenote/Sidenote --check` prints its result in the terminal, and on macOS
+On Linux, `~/.local/lib/sidenote/Sidenote --check` (or `./Sidenote/Sidenote --check` in the folder you unpacked)
+prints its result in the terminal, and on macOS
 `/Applications/Sidenote.app/Contents/MacOS/Sidenote --check` in Terminal. The Windows app has no console, so there it
 writes the result to the file `SIDENOTE_CHECK_LOG` names. In PowerShell, in the `Sidenote` folder that holds
 `Sidenote.exe`:
@@ -360,24 +376,30 @@ Start Sidenote, stop it, and lend the GPU to other work.
 
 | To | The app | Docker |
 |:---|:---|:---|
-| Start | `Sidenote.exe`; **Sidenote** in Applications on macOS; `./Sidenote/Sidenote` on Linux | `./sidenote capture --up` |
+| Start | **Sidenote** in the Start menu, in Applications on macOS, or in the applications menu on Linux | `./sidenote capture --up` |
 | Open the panel | the tray icon (on macOS, **Open the panel** in its menu), or open the app again | `./sidenote open` |
 | See what runs | the panel's cards | `./sidenote status` |
 | Stop | **Quit Sidenote** in the icon's menu (on the panel's **Capture connection** where the icon has no menu) | `./sidenote down` |
-| Update | quit it, then put the newest release's folder in place of the old one (below), when the panel says one is out | `git pull && ./sidenote up` |
+| Update | the newest release's line from the README's quick start, when the panel says one is out (below) | `git pull && ./sidenote up` |
 | Read the logs | `logs` in the data folder: `%LOCALAPPDATA%\Sidenote`, `~/Library/Application Support/Sidenote` or `~/.local/share/sidenote` | `./sidenote logs` |
 
-With the app, start it (`Sidenote.exe`, **Sidenote** in Applications, or the Linux `Sidenote`) and quit it from its icon
-in the tray or the menu bar; the rest of this section is the Docker setup.
+With the app, start it (**Sidenote** in the Start menu, in Applications, or in the applications menu) and quit it from
+its icon in the tray or the menu bar; the rest of this section is the Docker setup.
 
-**Updating the app.** Quit Sidenote from its icon first: a running app keeps its files in use, and unpacking over it leaves
-a folder half old and half new. Delete the old `Sidenote` folder (`Sidenote.app` on a Mac) and unpack the new one in its
-place; the answers, the settings and the speech models stay in the data folder, and the local models in Ollama. On a Mac,
+**Updating the app.** Run the newest release's line from the README's [quick start](../README.md#quick-start). It downloads
+the new app beside the old one, closes down the Sidenote that runs (as **Quit Sidenote** does; one that has not ended
+within 30 seconds is ended at once), puts the new app in its place and starts it. A download that fails or differs from
+the release's checksum changes nothing. The answers, the settings and the speech models stay in the data folder, and the
+local models in Ollama. By hand: quit Sidenote from its icon first, since a running app keeps its files in use and
+unpacking over it leaves a folder half old and half new, then delete the old `Sidenote` folder (`Sidenote.app` on a Mac)
+and unpack the new one in its place. On a Mac,
 what you allowed stays allowed from one release to the next, from 0.15.0 on. Coming from 0.14.5 or older it has to be given
 once more: remove Sidenote from **Screen & System Audio Recording** (**Screen Recording** on macOS 14) with **−**, open
 Sidenote, and allow it.
 
-**Removing the app.** Quit it and delete its folder (or `Sidenote.app`), then the data folder (`%LOCALAPPDATA%\Sidenote`,
+**Removing the app.** Quit it and delete its folder (or `Sidenote.app`), and its menu entry when the line installed it:
+`Sidenote.lnk` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs` on Windows, `~/.local/share/applications/sidenote.desktop`
+on Linux. Then the data folder (`%LOCALAPPDATA%\Sidenote`,
 `~/Library/Application Support/Sidenote` or `~/.local/share/sidenote`), which holds the answers, the settings, the logs and
 the speech models, about 2.1 GB. The local models it downloaded stay in Ollama, a few GB each: `ollama list` shows them, and
 `ollama rm gemma4:26b sidenote-gemma4:26b` (the size it took) removes them. The capture program alone: delete its folder,
@@ -597,7 +619,7 @@ notebook carry the same readings.
   - **Clear history**, which takes a second press; an answer still being written stays. Starred answers go with the
     rest, and so does **Recently deleted**.
 
-The version of Sidenote the server runs stands beside the name in the top bar, such as **v0.15.0**, and opens that
+The version of Sidenote the server runs stands beside the name in the top bar, such as **v0.16.0**, and opens that
 release's notes.
 
 The speech language is not in this menu: it is in **Solver settings**, in its **Speech** section.
@@ -1630,6 +1652,9 @@ the app did, and `server-console.log` why the server stopped (section 11 lists t
 |:---|:---|
 | Windows says it protected your PC, or warns about an unknown publisher | The app is not code-signed yet: choose **More info**, then **Run anyway** |
 | `Sidenote.exe` does not start, or says files are missing | Extract the zip first (right-click it, **Extract All**), then run `Sidenote.exe` from the `Sidenote` folder inside |
+| The installer says the Sidenote that runs did not end | Quit it from its icon (**Quit Sidenote**), wait for the icon to go, and run the line again. Nothing was changed |
+| The installer says the download does not have the release's checksum | The download was cut off or changed on the way. Run the line again; nothing was changed |
+| PowerShell says running scripts is disabled, for a saved installer | Run it as the quick start does, `irm … \| iex`: that runs no script file, which is what the policy stops. Where a company PC blocks that too, install from the zip (section 3) |
 | macOS says Sidenote was not opened, or cannot be checked for malicious software | The app is not signed by a publisher yet: in **System Settings**, **Privacy & Security**, choose **Open Anyway** |
 | On a Mac the panel says it cannot capture yet | Screen Recording is off for Sidenote: turn it on in **System Settings**, **Privacy & Security**, **Screen & System Audio Recording** (**Screen Recording** on macOS 14). The capture begins by itself. After an update from 0.14.5 or older it can look on and still be off: remove Sidenote from that list with **−**, open it, and allow it again |
 | On a Mac the panel says private windows cannot be told | Choose **Allow Accessibility…** in Sidenote's menu bar icon and turn Sidenote on in the list macOS opens |
@@ -1858,7 +1883,7 @@ Four parts, each built and updated its own way:
 | Server | A container image, `sidenote:local` | `docker/Dockerfile`, built by `./sidenote up` | `./sidenote up` after a change (it rebuilds only what changed) |
 | Code runner | A second image, `sidenote-runner:local`, with no network | `runner/Dockerfile` | the same |
 | Capture program | `client/capture.py`, run by Windows Python, or by `.venv-capture` on Linux and macOS | not built: run as it is | `./sidenote setup-capture` for its packages |
-| The app | `Sidenote.exe`, `Sidenote.app` or the Linux `Sidenote`, with its own Python | `desktop/build.py` (PyInstaller), in CI for each release | a newer release's zip |
+| The app | `Sidenote.exe`, `Sidenote.app` or the Linux `Sidenote`, with its own Python | `desktop/build.py` (PyInstaller), in CI for each release | a newer release's installer (`scripts/install.sh`, `install.ps1`) or zip |
 | The capture program alone | `Sidenote-Capture.exe`, `Sidenote-Capture.app` or `Sidenote-Capture`, with its own Python | the same, after the app | a newer release's zip |
 
 What is pinned, so that a rebuild gives the same thing:
@@ -1972,8 +1997,8 @@ then runs on its own on your PC (section 17).
 
 When the server is not on this PC (in a cluster, for example), the capture program runs alone on the PC whose screen and
 sound it reads, Windows, a Mac or a Linux desktop: the release's build for that system
-(`sidenote-capture-0.15.0-windows-x64.zip`, `-macos-arm64.zip` or `-linux-x64.zip`) needs nothing installed, and on
-another system the wheel, `sidenote_capture-0.15.0-py3-none-any.whl`, installs with pip on Python 3.10 or newer. It sends to
+(`sidenote-capture-0.16.0-windows-x64.zip`, `-macos-arm64.zip` or `-linux-x64.zip`) needs nothing installed, and on
+another system the wheel, `sidenote_capture-0.16.0-py3-none-any.whl`, installs with pip on Python 3.10 or newer. It sends to
 `ws://127.0.0.1:8777/ingest` by default, which a port-forward on that PC reaches. With the repository in WSL on that
 PC, `./sidenote capture` starts it as usual. [capture-client.md](capture-client.md) has the steps and the options, and
 the panel's **Capture connection** gives them with this server's names and port ([The capture
